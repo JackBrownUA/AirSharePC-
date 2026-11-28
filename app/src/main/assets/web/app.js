@@ -1223,7 +1223,7 @@ if (tToggle) {
       state.wideView = !state.wideView;
       document.body.classList.toggle("wide-view", state.wideView);
       document.getElementById("btn-wide").classList.toggle("active", state.wideView);
-      localStorage.setItem("airshare_wide", state.wideView ? "1" : "0";) const moved = []; rows.forEach((r, i) => { const last = r.getBoundingClientRect(); const dx = firstRects[i].left - last.left; const dy = firstRects[i].top - last.top; if (dx || dy) { r.style.transition = "none"; r.style.transform = "translate3d(" + dx + "px, " + dy + "px, 0)"; moved.push(r); } }); if (moved.length) { void document.body.offsetHeight; moved.forEach(r => { r.style.transition = "transform 340ms cubic-bezier(0.22, 1, 0.36, 1)"; r.style.transform = "translate3d(0, 0, 0)"; }); setTimeout(() => { moved.forEach(r => { r.style.transition = ""; r.style.transform = ""; }); }, 360); };
+      localStorage.setItem("airshare_wide", state.wideView ? "1" : "0");) const moved = []; rows.forEach((r, i) => { const last = r.getBoundingClientRect(); const dx = firstRects[i].left - last.left; const dy = firstRects[i].top - last.top; if (dx || dy) { r.style.transition = "none"; r.style.transform = "translate3d(" + dx + "px, " + dy + "px, 0)"; moved.push(r); } }); if (moved.length) { void document.body.offsetHeight; moved.forEach(r => { r.style.transition = "transform 340ms cubic-bezier(0.22, 1, 0.36, 1)"; r.style.transform = "translate3d(0, 0, 0)"; }); setTimeout(() => { moved.forEach(r => { r.style.transition = ""; r.style.transform = ""; }); }, 360); };
     });
 
  const pToggle = document.getElementById("parallaxToggle");
