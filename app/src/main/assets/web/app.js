@@ -1139,7 +1139,7 @@ function initSkyCanvas() { const c = document.getElementById("skyCanvas"); if (!
   function reloadCurrentTab() {
     if (state.tab === "files") loadFiles();
     else if (state.tab === "gallery") loadGallery(true);
-    else if (state.tab === "recent") const resList = data.items || data.results || []; renderFileRows(resList, { showPath: true });();
+    else if (state.tab === "recent") loadRecent();
     else if (state.tab === "trash") loadTrash();
   }
 
