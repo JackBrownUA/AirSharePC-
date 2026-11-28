@@ -1146,7 +1146,7 @@ function initSkyCanvas() { const c = document.getElementById("sky-canvas"); if (
   document.addEventListener("DOMContentLoaded", () => {
     const savedTheme = localStorage.getItem("airshare_theme") || window.__INIT_THEME__ || "dark";
     document.documentElement.setAttribute("data-theme", savedTheme);
-  document.body.classList.remove("dark", "light"); document.body.classList.add(savedTheme); initSkyCanvas();
+  document.body.classList.remove("dark", "light"); document.body.classList.add(savedTheme); try { initSkyCanvas(); } catch (e) { console.error(e); }
     document.body.classList.toggle("wide-view", state.wideView); history.replaceState({ tab: "files", dir: "" }, "", window.location.pathname + window.location.search);
 
  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
