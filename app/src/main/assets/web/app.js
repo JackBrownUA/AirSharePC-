@@ -584,7 +584,7 @@ if (btnHide) {
     if (err && err.name === "AbortError") return;
     throw err;
   }
-    const resList = data.items || data.results || []; renderFileRows(resList, { showPath: true });
+    const resList = data.items || data.results || []; renderFileRows(resList, { showPath: true }); const ic = document.getElementById("items-count"); if (ic) ic.textContent = t("web_total_items", { count: resList.length });
   }
 
   async function loadTrash() {
@@ -733,7 +733,7 @@ if (btnHide) {
     const field = document.getElementById("inp-modal-field");
     field.value = initialVal || "";
     const cancelBtn = document.getElementById("inp-modal-cancel");
-    if (cancelBtn) cancelBtn.textContent = t("web_del_no");
+    if (cancelBtn) cancelBtn.textContent = t("web_del_no"); const okBtn = document.getElementById("inp-modal-ok"); if (okBtn) okBtn.textContent = "OK";
     document.getElementById("modal-input").classList.add("open");
     setTimeout(() => { field.focus(); field.select(); }, 50);
   }
@@ -1059,7 +1059,7 @@ function openCtxMenu(ev, item, opts = {}) {
     m.appendChild(btn);
   };
   const addSep = () => { const d = document.createElement("div"); d.className = "ctx-sep"; m.appendChild(d); };
-  if (opts && opts.mode === "trash") { addItem("↩ " + t("web_trash_restore"), async () => { await apiOp("restore", { ids: [item.id] }); toast(t("web_restored")); loadTrash(); }); addItem("🗑 " + t("web_trash_purge"), async () => { await apiOp("purge", { ids: [item.id] }); toast(t("web_purged")); loadTrash(); }, true); } else if (opts && opts.mode === "gallery") { addItem("👁 " + t("web_ctx_open"), () => openCinema(item)); addItem("⬇ " + t("web_ctx_download"), () => { window.location.href = "/media/raw/" + encPath(item.rel_path) + "?download=1"; }); } else {
+  if (opts && opts.mode === "trash") { addItem("↩ " + t("web_trash_restore"), async () => { await apiOp("restore", { ids: [item.id] }); toast(t("web_restored")); loadTrash(); }); addItem("🗑 " + t("web_trash_purge"), async () => { await apiOp("purge", { ids: [item.id] }); toast(t("web_purged")); loadTrash(); }, true); } else if (opts && opts.mode === "gallery") { addItem("👁 " + t("web_ctx_open"), () => { const list = state.galleryGroups.flatMap(g => g.items.map(it => { const r = "/media/raw/" + encPath(it.rel_path); return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path }; })); const idx = list.findIndex(m => m.rel_path === item.rel_path); if (idx >= 0) openCinemaList(list, idx); else { const r = "/media/raw/" + encPath(item.rel_path); openCinema(item.name, r + "?preview=1", r, item.kind); } }); addItem("⬇ " + t("web_ctx_download"), () => { window.location.href = "/media/raw/" + encPath(item.rel_path) + "?download=1"; }); } else {
     if (state.trusted && state.tab === "files" && state.clipboard) {
     const clip = state.clipboard;
     addItem("📥 " + t(clip.mode === "copy" ? "web_copy_here" : "web_move_here") + " (" + clip.paths.length + ")", () => pasteClipboardHere());
@@ -1139,7 +1139,7 @@ function initSkyCanvas() { const c = document.getElementById("skyCanvas"); if (!
   function reloadCurrentTab() {
     if (state.tab === "files") loadFiles();
     else if (state.tab === "gallery") loadGallery(true);
-    else if (state.tab === "recent") loadRecent();
+    else if (state.tab === "recent") const resList = data.items || data.results || []; renderFileRows(resList, { showPath: true });();
     else if (state.tab === "trash") loadTrash();
   }
 
@@ -1182,7 +1182,7 @@ setTxt("c-mini", t("web_mini"));
     lt: `<svg viewBox="0 0 24 16" width="20" height="14"><rect width="24" height="5.33" fill="#FDB913"/><rect y="5.33" width="24" height="5.33" fill="#006A44"/><rect y="10.67" width="24" height="5.33" fill="#C1272D"/></svg>`
   };
  const cookieLang = (document.cookie.match(/(?:^|;\s*)airshare_lang=([^;]+)/) || [])[1];
-const curLang = window.__INIT_LANG__ || cookieLang || "en";
+const rawLang = (window.__INIT_LANG__ && window.__INIT_LANG__ !== "__INIT_LANG__") ? window.__INIT_LANG__ : (document.documentElement.lang || cookieLang || "en"); const curLang = String(rawLang).trim().toLowerCase().slice(0, 2);
   const langBtn = document.getElementById("lang-btn");
   const langDrop = document.getElementById("lang-dropdown");
   if (langBtn && langDrop) {
@@ -1215,7 +1215,7 @@ if (tToggle) {
     document.documentElement.setAttribute("data-theme", cur);
     document.body.classList.remove("dark", "light");
     document.body.classList.add(cur);
-    localStorage.setItem("airshare_theme", cur);
+    localStorage.setItem("airshare_theme", cur); document.cookie = "airshare_theme=" + cur + "; path=/; max-age=31536000";
   });
 }
 
@@ -1416,9 +1416,9 @@ if (hdz) {
         });
         if (!r.ok) return;
         const d = await r.json();
-        const reqId = d.request_id || d.id;
+        const reqId = d.cid || d.request_id || d.id;
         if (!reqId) return;
-        toast(t("web_auth_waiting") || "Waiting for host approval...");
+        toast(t("web_bio_waiting") || "Waiting for host approval...");
         const poll = setInterval(async () => {
           try {
             const sr = await fetch("/auth/status?cid=" + encodeURIComponent(reqId));
@@ -1426,13 +1426,13 @@ if (hdz) {
             const sd = await sr.json();
             if (sd.status === "approved") {
               clearInterval(poll);
-              window.location.href = "/auth/claim?id=" + encodeURIComponent(reqId);
-            } else if (sd.status === "denied" || sd.status === "expired") {
+              const cr = await fetch("/auth/claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid: reqId }) }); if (cr.ok) window.location.href = "/"; else toast("Session claim failed");
+            } else if (sd.status === "denied" || sd.status === "expired" || sd.status === "cancelled") {
               clearInterval(poll);
               toast(sd.status);
             }
           } catch (_) { clearInterval(poll); }
-        }, 1200);
+        }, 1000);
       }
     });
   }
