@@ -219,7 +219,7 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     const savedTheme = localStorage.getItem("airshare_theme") || window.__INIT_THEME__ || "dark";
-    document.body.classList.remove("dark","light");document.body.classList.add(window.__INIT_THEME__||"dark");
+    document.body.classList.remove("dark", "light"); document.body.classList.add(savedTheme);
     document.documentElement.setAttribute("data-theme", savedTheme);
 
     document.getElementById("login-sub").textContent = t("web_auth_prompt_sub");
@@ -250,7 +250,11 @@
       { code: "de", label: "Deutsch", svg: '<svg width="18" height="12" viewBox="0 0 18 12"><rect width="18" height="4" y="0" fill="#000"/><rect width="18" height="4" y="4" fill="#DD0000"/><rect width="18" height="4" y="8" fill="#FFCE00"/></svg>' },
       { code: "lt", label: "Lietuvių", svg: '<svg width="18" height="12" viewBox="0 0 18 12"><rect width="18" height="4" y="0" fill="#FDB913"/><rect width="18" height="4" y="4" fill="#006A44"/><rect width="18" height="4" y="8" fill="#C1272D"/></svg>' }
     ];
-    const curLang = window.__INIT_LANG__ || "en";
+    const cookieLang = (document.cookie.match(/(?:^|;\s*)airshare_lang=([^;]+)/) || [])[1];
+    const rawLang = (window.__INIT_LANG__ && window.__INIT_LANG__ !== "__INIT_LANG__")
+      ? window.__INIT_LANG__
+      : ((document.documentElement.lang && document.documentElement.lang !== "__INIT_LANG__") ? document.documentElement.lang : (cookieLang || "en"));
+    const curLang = String(rawLang).trim().toLowerCase().slice(0, 2);
     const langBtn = document.getElementById("lang-btn");
     const langDropdown = document.getElementById("lang-dropdown");
     if (langBtn && langDropdown) {
