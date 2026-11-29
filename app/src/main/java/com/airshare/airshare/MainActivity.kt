@@ -931,8 +931,8 @@ class MainActivity : FragmentActivity() {
                             val selected = portInput == preset.toString()
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (selected) palette.green.copy(alpha = 0.22f) else palette.card,
-                                border = BorderStroke(1.dp, if (selected) palette.green else palette.border),
+                                color = if (selected) palette.green.copy(alpha = 0.22f) else palette.cardBg,
+                                border = BorderStroke(1.dp, if (selected) palette.green else palette.cardBorder),
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
