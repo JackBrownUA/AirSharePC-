@@ -134,7 +134,7 @@
   "web_ctx_rename": "Renombrar",
   "web_ctx_trash": "Mover a la papelera",
   "web_days_left": "{d} d.",
-  "web_del_hint": "Los archivos se mueven a .airshare_trash y NO se borran automáticamente. Para liberar espacio de forma permanente, abre la pestaña Papelera o borra la carpeta .airshare_trash en el gestor de archivos del teléfono.",
+  "web_del_hint": "Los archivos se moverán a la papelera y no se eliminan automáticamente. Para eliminarlos definitivamente, abre la pestaña Papelera y vacíala.",
   "web_del_no": "Cancelar",
   "web_del_title_many": "¿Mover {n} elementos a la papelera?",
   "web_del_title_one": "¿Mover 1 elemento a la papelera?",
