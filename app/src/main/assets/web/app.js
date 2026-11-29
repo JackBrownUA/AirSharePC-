@@ -1055,7 +1055,7 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
     const drawAmb = (now) => {
       if (_cinemaMediaEl !== m) return;
       if (!m.paused && !m.ended) {
-        if (isVid && _ambilightEnabled && ambCanvas && now - lastDraw >= 180) {
+        if (isVid && _ambilightEnabled && ambCanvas && now - lastDraw >= 80) {
           lastDraw = now;
           try { ambCanvas.getContext("2d").drawImage(m, 0, 0, 64, 36); } catch (_) {}
         }
@@ -1066,6 +1066,9 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
       if (playBtn) playBtn.textContent = "⏸";
       if (isVid) _ambilightRaf = requestAnimationFrame(drawAmb);
     });
+      const drawAmbNow = () => { if (isVid && _ambilightEnabled && ambCanvas) { try { ambCanvas.getContext("2d").drawImage(m, 0, 0, 64, 36); } catch (_) {} } };
+      m.addEventListener("loadeddata", drawAmbNow);
+      m.addEventListener("seeked", drawAmbNow);
   }
   if (modal) modal.classList.add("open");
 }
@@ -1276,23 +1279,26 @@ if (tToggle) {
         if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(sx - 1) > 0.01) {
           r.classList.add("flip-anim");
           r.style.transition = "none";
-          r.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
+          r.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
           moved.push(r);
         }
       });
       if (moved.length) {
+void document.body.offsetWidth;
         requestAnimationFrame(() => requestAnimationFrame(() => {
-          moved.forEach(r => {
-            r.style.transition = "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)";
-            r.style.transform = "translate3d(0, 0, 0) scale(1, 1)";
+          moved.forEach((r, idx) => {
+            r.style.transition = "transform 420ms cubic-bezier(0.22, 1, 0.36, 1)";
+r.style.transitionDelay = Math.min(idx, 12) * 12 + "ms";
+            r.style.transform = "translate3d(0, 0, 0)";
           });
           setTimeout(() => {
             moved.forEach(r => {
               r.classList.remove("flip-anim");
               r.style.transition = "";
+r.style.transitionDelay = "";
               r.style.transform = "";
             });
-          }, 320);
+          }, 580);
         }));
       };
     });
