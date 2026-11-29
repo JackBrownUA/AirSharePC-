@@ -134,7 +134,7 @@
   "web_ctx_rename": "Umbenennen",
   "web_ctx_trash": "In Papierkorb",
   "web_days_left": "Noch {d} T.",
-  "web_del_hint": "Dateien werden nach .airshare_trash verschoben und NICHT automatisch gelöscht. Zum endgültigen Löschen öffne den Tab Papierkorb oder lösche .airshare_trash im Dateimanager des Handys.",
+  "web_del_hint": "Dateien werden in den Papierkorb verschoben und nicht automatisch gelöscht. Um sie endgültig zu entfernen, öffne den Tab Papierkorb und leere ihn.",
   "web_del_no": "Abbrechen",
   "web_del_title_many": "{n} Elemente in den Papierkorb?",
   "web_del_title_one": "1 Element in den Papierkorb?",
