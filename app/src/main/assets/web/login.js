@@ -260,9 +260,9 @@
     if (langBtn && langDropdown) {
       const active = LANGS.find(l => l.code === curLang) || LANGS[0];
       langBtn.innerHTML = active.svg + '<span>' + active.code.toUpperCase() + '</span>';
-      langDropdown.innerHTML = LANGS.map(l =>
-        '<button type="button" class="lang-option' + (l.code === active.code ? ' active' : '') + '" data-lang="' + l.code + '" style="display:flex;align-items:center;gap:8px;width:100%;padding:6px 10px;background:none;border:none;color:inherit;cursor:pointer;text-align:left;font-size:13px;">' +
-        l.svg + '<span>' + l.label + '</span></button>'
+      langDropdown.innerHTML = '<div class="lang-header">ЯЗЫК / LANGUAGE</div>' + LANGS.map(l =>
+        '<button type="button" class="lang-option' + (l.code === active.code ? ' active' : '') + '" data-lang="' + l.code + '">' +
+        l.svg + '<span>' + l.label + '</span><span class="lang-radio"></span></button>'
       ).join("");
       langBtn.addEventListener("click", (e) => {
         e.stopPropagation();
