@@ -134,7 +134,7 @@
   "web_ctx_rename": "Rename",
   "web_ctx_trash": "Move to Trash",
   "web_days_left": "{d}d left",
-  "web_del_hint": "Items are moved to .airshare_trash and are NOT auto-deleted. To free space permanently, open the Trash tab here or delete the .airshare_trash folder in your phone's file manager.",
+  "web_del_hint": "Files will be moved to the Trash and are not deleted automatically. To delete them permanently, open the Trash tab and empty it.",
   "web_del_no": "Cancel",
   "web_del_title_many": "Move {n} items to Trash?",
   "web_del_title_one": "Move 1 item to Trash?",
