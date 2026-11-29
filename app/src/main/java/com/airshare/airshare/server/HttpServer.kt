@@ -299,8 +299,19 @@ class HttpServer(
                 }
                 method == "GET" && path == "/api/search" -> {
                     val q = query["q"]?.firstOrNull() ?: ""
+                    val page = (query["page"]?.firstOrNull()?.toIntOrNull() ?: 1).coerceAtLeast(1)
+                    val limit = (query["limit"]?.firstOrNull()?.toIntOrNull() ?: 150).coerceIn(20, 500)
                     val fl = AppI18n.tr(context, "web_folder", lang)
-                    sendJson(out, 200, JSONObject().put("results", FileOps.searchStorage(activeStorage(), q, fl)))
+                    val showHid = session.trusted && store.showHidden
+                    val all = FileOps.searchStorage(activeStorage(), q, fl, store.hiddenItems.toSet(), showHid)
+                    val total = all.length()
+                    val totalPages = if (total == 0) 1 else ((total + limit - 1) / limit)
+                    val safePage = page.coerceAtMost(totalPages)
+                    val fromIdx = (safePage - 1) * limit
+                    val toIdx = minOf(total, fromIdx + limit)
+                    val slice = JSONArray()
+                    for (i in fromIdx until toIdx) slice.put(all.get(i))
+                    sendJson(out, 200, JSONObject().put("results", slice).put("total", total).put("page", safePage).put("total_pages", totalPages))
                 }
                 method == "GET" && path == "/api/hash" -> {
                     val rel = (query["path"]?.firstOrNull() ?: "").replace("\u0000", "").trimStart('/')
@@ -796,7 +807,8 @@ class HttpServer(
                     }
                 } else {
                     val sVal = sStr.toLongOrNull()
-                    val eVal = if (eStr.isEmpty()) size - 1L else eStr.toLongOrNull()
+                    val isMediaStream = mime.startsWith("video/") || mime.startsWith("audio/")
+                    val eVal = if (eStr.isEmpty()) { if (isMediaStream) minOf(size - 1L, (sVal ?: 0L) + 4L * 1024L * 1024L - 1L) else size - 1L } else eStr.toLongOrNull()
                     if (sVal == null || eVal == null || sVal < 0L || sVal >= size || eVal < sVal) {
                         writeHeaders(out, 416, "Range Not Satisfiable", "text/plain", 0L, mapOf("Content-Range" to "bytes */$size"))
                         out.flush()
