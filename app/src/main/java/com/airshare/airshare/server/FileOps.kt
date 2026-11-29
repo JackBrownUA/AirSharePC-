@@ -310,20 +310,20 @@ object FileOps {
         recentCacheKey = cacheKey; recentCacheJson = arr.toString(); recentCacheMs = System.currentTimeMillis(); return arr
     }
 
-    fun searchStorage(storage: File, query: String, folderLabel: String): JSONArray {
+    fun searchStorage(storage: File, query: String, folderLabel: String, hiddenSet: Set<String> = emptySet(), showHidden: Boolean = false): JSONArray {
         val tokens = query.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
         val arr = JSONArray()
         if (tokens.isEmpty()) return arr
         val skip = setOf(".thumbnails", ".trash", ".Trashes", TRASH_DIR_NAME)
         fun walk(dir: File, relPrefix: String, depth: Int) {
-            if (depth > 8 || arr.length() >= 200) return
+            if (depth > 8) return
             val files = dir.listFiles() ?: return
             for (f in files) {
-                if (arr.length() >= 200) return
-                val n = f.name
+                  val n = f.name
                 if (isInternalHidden(n) || n in skip) continue
-                if (relPrefix == "Android" && (n == "data" || n == "obb")) continue
                 val rel = if (relPrefix.isEmpty()) n else "$relPrefix/$n"
+                if (relPrefix == "Android" && (n == "data" || n == "obb")) continue
+                if (!showHidden && (n in hiddenSet || rel in hiddenSet)) continue
                 val low = n.lowercase(Locale.ROOT)
                 if (tokens.all { low.contains(it) }) {
                     val isDir = f.isDirectory
