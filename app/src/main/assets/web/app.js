@@ -213,12 +213,12 @@ async function pasteClipboardHere() {
     btnZip.style.display = (n > 0 && state.tab !== "trash") ? "inline-flex" : "none";
     btnZip.textContent = `⬇ ${t("web_download_zip")} (${n})`;
 
-    const canEdit = state.trusted && state.tab !== "trash" && state.tab !== "gallery";
+    const canEdit = state.trusted && state.tab !== "trash";
     btnMove.style.display = (n > 0 && canEdit) ? "inline-flex" : "none";
     btnMove.textContent = `📦 ${t("web_move_btn")} (${n})`;
     btnCopy.style.display = (n > 0 && canEdit) ? "inline-flex" : "none";
     btnCopy.textContent = `📋 ${t("web_copy_btn")} (${n})`;
-    btnDel.style.display = (n > 0 && state.trusted && state.tab !== "gallery") ? "inline-flex" : "none";
+    btnDel.style.display = (n > 0 && state.trusted) ? "inline-flex" : "none";
     btnDel.textContent = `🗑 ${t("web_delete_btn")} (${n})`;
 if (btnHide) {
   btnHide.style.display = (n > 0 && canEdit) ? "inline-flex" : "none";
@@ -545,12 +545,12 @@ if (btnHide) {
       grid.className = "gallery-grid";
       for (const item of group.items) {
         const card = document.createElement("div");
-        card.className = "media-card";
+        card.className = "media-card" + (state.selected.has(item.rel_path) ? " selected" : "");
         const thumbUrl = `/media/thumb/${encPath(item.rel_path)}?id=${encodeURIComponent(item.id)}`;
         const rawUrl = `/media/raw/${encPath(item.rel_path)}`;
-        card.innerHTML = `<img loading="lazy" src="${thumbUrl}" alt="${esc(item.name)}">
+        card.innerHTML = `<img loading="lazy" draggable="false" src="${thumbUrl}" alt="${esc(item.name)}">
           ${(item.kind === "vid" || item.kind === "video") ? '<div class="video-badge">▶</div>' : ""}
-          <div class="media-meta">${esc(item.name)}</div>`;
+          <div class="media-meta">${esc(item.name)}</div>`; const cb = document.createElement("input"); cb.type = "checkbox"; cb.className = "file-cb media-cb"; cb.checked = state.selected.has(item.rel_path); cb.addEventListener("click", (ev) => ev.stopPropagation()); cb.addEventListener("change", () => { if (cb.checked) state.selected.add(item.rel_path); else state.selected.delete(item.rel_path); card.classList.toggle("selected", cb.checked); updateSelectionUi(); }); card.prepend(cb);
         card.addEventListener("click", () => { const list = state.galleryGroups.flatMap(g => g.items.map(it => { const r = "/media/raw/" + encPath(it.rel_path); return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path }; })); const idx = list.findIndex(m => m.rel_path === item.rel_path); openCinemaList(list, idx >= 0 ? idx : 0); });
         card.addEventListener("contextmenu", (ev) => openCtxMenu(ev, item, { mode: "gallery" })); grid.appendChild(card);
       }
