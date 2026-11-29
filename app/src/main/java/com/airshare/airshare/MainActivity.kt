@@ -914,8 +914,42 @@ class MainActivity : FragmentActivity() {
                     OutlinedTextField(
                         value = portInput,
                         onValueChange = { portInput = it.filter(Char::isDigit).take(5) },
-                        singleLine = true,
-                    )
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
+                val portRows = listOf(
+                    listOf(8080, 8000, 8888, 3000),
+                    listOf(7070, 8765, 9000, 9090),
+                )
+                portRows.forEach { rowPorts ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        rowPorts.forEach { preset ->
+                            val selected = portInput == preset.toString()
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) palette.green.copy(alpha = 0.22f) else palette.card,
+                                border = BorderStroke(1.dp, if (selected) palette.green else palette.border),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { portInput = preset.toString() },
+                            ) {
+                                Text(
+                                    text = preset.toString(),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) palette.green else palette.text,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
                 }
             }
 
