@@ -134,7 +134,7 @@
   "web_ctx_rename": "Pervadinti",
   "web_ctx_trash": "Į šiukšlinę",
   "web_days_left": "Liko {d} d.",
-  "web_del_hint": "Failai perkeliami į .airshare_trash ir NEIŠTRINAMI automatiškai. Norėdami atlaisvinti vietą visam laikui, atidarykite skirtuką „Šiukšlinė“ arba ištrinkite .airshare_trash telefono failų tvarkyklėje.",
+  "web_del_hint": "Failai bus perkelti į šiukšlinę ir nebus ištrinti automatiškai. Norėdami juos pašalinti visam laikui, atidarykite skirtuką „Šiukšlinė“ ir ją išvalykite.",
   "web_del_no": "Atšaukti",
   "web_del_title_many": "Perkelti {n} elementus į šiukšlinę?",
   "web_del_title_one": "Perkelti 1 elementą į šiukšlinę?",
