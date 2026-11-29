@@ -244,7 +244,7 @@ if (btnHide) {
 
     document.getElementById("btn-access").style.display = state.trusted ? "inline-flex" : "none";
     document.getElementById("tab-trash").style.display = state.trusted ? "inline-block" : "none";
-    document.getElementById("btn-hidden").style.display = (state.trusted && state.tab === "files") ? "inline-flex" : "none";
+    document.getElementById("btn-hidden").style.display = (state.trusted && (state.tab === "files" || state.tab === "gallery")) ? "inline-flex" : "none";
     document.getElementById("btn-hidden").classList.toggle("active", state.showHidden);
     document.getElementById("btn-upload").style.display = (state.trusted && state.tab === "files") ? "inline-flex" : "none";
     document.getElementById("btn-mkdir").style.display = (state.trusted && state.tab === "files") ? "inline-flex" : "none";
@@ -494,11 +494,11 @@ if (btnHide) {
     allPill.textContent = `${t("web_all_albums")} (${allTotal})`;
     allPill.addEventListener("click", () => { state.galleryAlbum = ""; loadGallery(true); });
     albumBar.appendChild(allPill);
-
-    for (const alb of state.galleryAlbums) {
-      if (alb.hidden && !state.showHidden) continue;
+    const visAlbums = state.galleryAlbums.filter(alb => !alb.hidden || state.showHidden);
+    const maxVisible = state.galleryExpanded ? visAlbums.length : 3;
+    for (const alb of visAlbums.slice(0, maxVisible)) {
       const p = document.createElement("button");
-      p.className = "album-pill" + (state.galleryAlbum === alb.name ? " active" : "");
+      p.className = "album-pill" + (state.galleryAlbum === alb.name ? " active" : "") + (alb.hidden ? " album-hidden" : "");
       p.type = "button";
       p.innerHTML = `<span>${esc(alb.name)} (${alb.count})</span>`;
       p.addEventListener("click", () => { state.galleryAlbum = alb.name; loadGallery(true); });
@@ -518,8 +518,15 @@ if (btnHide) {
       }
       albumBar.appendChild(p);
     }
-    const albumWrap = document.createElement("div"); albumWrap.className = "album-bar-wrap" + (!state.galleryExpanded ? " collapsed" : ""); albumWrap.appendChild(albumBar); area.appendChild(albumWrap); requestAnimationFrame(() => { if (albumBar.scrollHeight > 88 || state.galleryExpanded) { const moreBtn = document.createElement("button"); moreBtn.className = "album-pill album-more-btn"; moreBtn.type = "button"; moreBtn.textContent = state.galleryExpanded ? "\u25b2" : "\u2022\u2022\u2022"; moreBtn.addEventListener("click", () => { state.galleryExpanded = !state.galleryExpanded; albumWrap.classList.toggle("collapsed", !state.galleryExpanded); moreBtn.textContent = state.galleryExpanded ? "\u25b2" : "\u2022\u2022\u2022"; }); albumWrap.appendChild(moreBtn); } });
-
+    if (visAlbums.length > 3) {
+      const moreBtn = document.createElement("button");
+      moreBtn.className = "album-pill album-more-btn";
+      moreBtn.type = "button";
+      moreBtn.textContent = state.galleryExpanded ? "\u25b2" : "\u2022\u2022\u2022";
+      moreBtn.addEventListener("click", () => { state.galleryExpanded = !state.galleryExpanded; renderGallery(allTotal); });
+      albumBar.appendChild(moreBtn);
+    }
+    area.appendChild(albumBar);
     if (!state.galleryGroups.length) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
@@ -759,13 +766,7 @@ if (btnHide) {
       ? t("web_del_title_one")
       : t("web_del_title_many", { n: paths.length });
     document.getElementById("del-modal-title").textContent = title;
-    const trashMap = {
-      downloads: "Download/.airshare_trash",
-      camera: "DCIM/Camera/.airshare_trash",
-      documents: "Documents/.airshare_trash"
-    };
-    const trashPath = trashMap[state.activeFolder] || "Internal Storage/.airshare_trash";
-    document.getElementById("del-modal-hint").textContent = t("web_del_hint") + " (" + trashPath + ")";
+    document.getElementById("del-modal-hint").textContent = t("web_del_hint");
     document.getElementById("del-cancel").textContent = t("web_del_no");
     document.getElementById("del-confirm").textContent = t("web_del_yes");
     document.getElementById("modal-delete").classList.add("open");
