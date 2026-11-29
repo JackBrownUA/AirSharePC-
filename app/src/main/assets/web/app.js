@@ -674,18 +674,19 @@ if (btnHide) {
   }
 
   let searchDebounce = null;
-  async function runSearch(q) {
+  async function runSearch(q, page = 1) {
     if (!q) { reloadCurrentTab(); return; }
     state.selected.clear();
     updateSelectionUi();
     document.getElementById("breadcrumbs").style.display = "none";
     document.getElementById("favorites-strip").style.display = "none";
-    document.getElementById("pager").style.display = "none";
+    const pager = document.getElementById("pager");
+  if (pager) pager.style.display = "none";
   const signal = beginFetch();
   scheduleSkeleton("search");
   let data;
   try {
-    const r = await fetch("/api/search?q=" + encodeURIComponent(q), { signal });
+    const r = await fetch("/api/search?q=" + encodeURIComponent(q) + "&page=" + page + "&limit=150", { signal });
     cancelSkeleton();
     if (r.status === 401) { window.location.href = "/"; return; }
     data = await r.json();
@@ -694,7 +695,32 @@ if (btnHide) {
     if (err && err.name === "AbortError") return;
     throw err;
   }
-    const resList = data.results || []; renderFileRows(resList, { showPath: true }); const ic = document.getElementById("items-count"); if (ic) ic.textContent = t("web_total_items", { count: resList.length });
+    const resList = data.results || [];
+  renderFileRows(resList, { showPath: true });
+  const total = data.total ?? resList.length;
+  const curPage = data.page || page;
+  const totalPages = data.total_pages || 1;
+  const ic = document.getElementById("items-count");
+  if (ic) ic.textContent = t("web_total_items", { count: total });
+  if (pager && totalPages > 1) {
+    pager.style.display = "flex";
+    pager.innerHTML = "";
+    const prev = document.createElement("button");
+    prev.className = "btn";
+    prev.textContent = "←";
+    prev.disabled = curPage <= 1;
+    prev.addEventListener("click", () => runSearch(q, curPage - 1));
+    const info = document.createElement("span");
+    info.style.fontSize = "13px";
+    info.style.color = "var(--muted)";
+    info.textContent = `${curPage} / ${totalPages}`;
+    const next = document.createElement("button");
+    next.className = "btn";
+    next.textContent = "→";
+    next.disabled = curPage >= totalPages;
+    next.addEventListener("click", () => runSearch(q, curPage + 1));
+    pager.append(prev, info, next);
+  }
   }
 
   async function uploadFiles(fileList) {
@@ -981,13 +1007,17 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
     m.className = "cinema-media";
     m.autoplay = true;
     if (isVid) m.playsInline = true;
-    m.controls = !controls;
-    m.id = "mainVideo"; m.preload = "auto"; m.addEventListener("error", () => toast("Video codec/stream error — try Download")); m.src = previewUrl;
+    m.controls = true;
+      if (controls) controls.style.display = "none";
+    m.id = "mainVideo"; m.preload = "auto"; m.addEventListener("error", () => {
+        toast("Video codec/stream error - try Download");
+        body.innerHTML = `<div class="cinema-error-box"><p>Video codec/stream error - try Download</p><a class="btn primary" href="${dlUrl}" download>Download</a></div>`;
+      }); m.src = previewUrl;
     _cinemaMediaEl = m;
-    body.appendChild(m); m.load(); m.play().catch(() => {}); if (isVid) { const pipBtn = document.getElementById("c-pip"); if (pipBtn) { pipBtn.style.display = document.pictureInPictureEnabled ? "" : "none"; pipBtn.onclick = () => { if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {}); else if (m.requestPictureInPicture) m.requestPictureInPicture().catch(() => {}); }; } const miniBtn = document.getElementById("c-mini"); const cardEl = document.getElementById("cinema-card"); if (miniBtn && cardEl) { cardEl.classList.remove("mini-mode"); miniBtn.onclick = () => cardEl.classList.toggle("mini-mode"); } const resBox = document.getElementById("cinema-resume"); const resTxt = document.getElementById("c-resume-text"); const resBtn = document.getElementById("c-resume-btn"); const posKey = "airshare_pos_" + title; if (resBox) resBox.style.display = "none"; let savedPos = 0; try { savedPos = parseFloat(localStorage.getItem(posKey) || "0"); } catch (_) {} if (savedPos > 5 && resBox && resTxt && resBtn) { const mm = Math.floor(savedPos / 60), ss = String(Math.floor(savedPos % 60)).padStart(2, "0"); resTxt.textContent = mm + ":" + ss; resBox.style.display = "flex"; resBtn.onclick = () => { m.currentTime = savedPos; resBox.style.display = "none"; }; } m.addEventListener("timeupdate", () => { if (m.currentTime > 5) try { localStorage.setItem(posKey, String(Math.floor(m.currentTime))); } catch (_) {} }); }
+    body.appendChild(m); m.play().catch(() => {}); if (isVid) { const pipBtn = document.getElementById("c-pip"); if (pipBtn) { pipBtn.style.display = document.pictureInPictureEnabled ? "" : "none"; pipBtn.onclick = async () => { if (m.readyState < 1) { toast("Video is loading..."); return; } try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else if (m.requestPictureInPicture) await m.requestPictureInPicture(); } catch (e) { toast("PiP error: " + (e && e.message ? e.message : e)); } }; } const miniBtn = document.getElementById("c-mini"); const cardEl = document.getElementById("cinema-card"); if (miniBtn && cardEl) { cardEl.classList.remove("mini-mode"); miniBtn.onclick = () => cardEl.classList.toggle("mini-mode"); } const resBox = document.getElementById("cinema-resume"); const resTxt = document.getElementById("c-resume-text"); const resBtn = document.getElementById("c-resume-btn"); const posKey = "airshare_pos_" + title; if (resBox) resBox.style.display = "none"; let savedPos = 0; try { savedPos = parseFloat(localStorage.getItem(posKey) || "0"); } catch (_) {} if (savedPos > 5 && resBox && resTxt && resBtn) { const mm = Math.floor(savedPos / 60), ss = String(Math.floor(savedPos % 60)).padStart(2, "0"); resTxt.textContent = mm + ":" + ss; resBox.style.display = "flex"; resBtn.onclick = () => { m.currentTime = savedPos; resBox.style.display = "none"; }; } m.addEventListener("timeupdate", () => { if (m.currentTime > 5) try { localStorage.setItem(posKey, String(Math.floor(m.currentTime))); } catch (_) {} }); }
 
     if (controls) {
-      controls.style.display = "flex";
+      controls.style.display = "none";
       const speeds = [1, 1.25, 1.5, 2, 0.5];
       let sIdx = 0;
       if (speedBtn) {
@@ -1188,12 +1218,14 @@ const rawLang = (window.__INIT_LANG__ && window.__INIT_LANG__ !== "__INIT_LANG__
   const langDrop = document.getElementById("lang-dropdown");
   if (langBtn && langDrop) {
      langBtn.innerHTML = (langFlags[curLang] || langFlags.en) + " " + curLang.toUpperCase() + " ▾";
-    langDrop.innerHTML = "";
-    for (const [code, svg] of Object.entries(langFlags)) {
+    langDrop.innerHTML = `<div class="lang-header">ЯЗЫК / LANGUAGE</div>`;
+    const langNames = { en: "English", es: "Español", de: "Deutsch", lt: "Lietuvių", ru: "Русский", uk: "Українська" };
+    for (const code of ["en", "es", "de", "lt", "ru", "uk"]) {
+      const svg = langFlags[code];
       const opt = document.createElement("button");
       opt.type = "button";
       opt.className = "lang-opt" + (code === curLang ? " active" : "");
-      opt.innerHTML = svg + ` <span>${code.toUpperCase()}</span>`;
+      opt.innerHTML = svg + ` <span>${langNames[code]}</span><span class="lang-radio"></span>`;
       opt.onclick = (e) => {
         e.stopPropagation();
         document.cookie = "airshare_lang=" + code + "; path=/; max-age=31536000";
@@ -1220,11 +1252,47 @@ if (tToggle) {
   });
 }
 
-    document.getElementById("btn-wide").addEventListener("click", () => { const rows = Array.from(document.querySelectorAll(".file-row")).slice(0, 40); const firstRects = rows.map(r => r.getBoundingClientRect());
+    document.getElementById("btn-wide").addEventListener("click", () => {
+      const vh = window.innerHeight || 900;
+      const rows = Array.from(document.querySelectorAll(".file-row")).filter(r => {
+        const b = r.getBoundingClientRect();
+        return b.bottom >= -60 && b.top <= vh + 60;
+      });
+      const firstRects = rows.map(r => r.getBoundingClientRect());
       state.wideView = !state.wideView;
       document.body.classList.toggle("wide-view", state.wideView);
       document.getElementById("btn-wide").classList.toggle("active", state.wideView);
-      localStorage.setItem("airshare_wide", state.wideView ? "1" : "0"); const moved = []; rows.forEach((r, i) => { const last = r.getBoundingClientRect(); const dx = firstRects[i].left - last.left; const dy = firstRects[i].top - last.top; if (dx || dy) { r.style.transition = "none"; r.style.transform = "translate3d(" + dx + "px, " + dy + "px, 0)"; moved.push(r); } }); if (moved.length) { void document.body.offsetHeight; moved.forEach(r => { r.style.transition = "transform 340ms cubic-bezier(0.22, 1, 0.36, 1)"; r.style.transform = "translate3d(0, 0, 0)"; }); setTimeout(() => { moved.forEach(r => { r.style.transition = ""; r.style.transform = ""; }); }, 360); };
+      localStorage.setItem("airshare_wide", state.wideView ? "1" : "0");
+      const moved = [];
+      rows.forEach((r, i) => {
+        const f = firstRects[i];
+        const l = r.getBoundingClientRect();
+        const dx = f.left - l.left;
+        const dy = f.top - l.top;
+        const sx = l.width > 0 ? f.width / l.width : 1;
+        const sy = l.height > 0 ? f.height / l.height : 1;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(sx - 1) > 0.01) {
+          r.classList.add("flip-anim");
+          r.style.transition = "none";
+          r.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`;
+          moved.push(r);
+        }
+      });
+      if (moved.length) {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          moved.forEach(r => {
+            r.style.transition = "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)";
+            r.style.transform = "translate3d(0, 0, 0) scale(1, 1)";
+          });
+          setTimeout(() => {
+            moved.forEach(r => {
+              r.classList.remove("flip-anim");
+              r.style.transition = "";
+              r.style.transform = "";
+            });
+          }, 320);
+        }));
+      };
     });
 
  const pToggle = document.getElementById("parallaxToggle");
