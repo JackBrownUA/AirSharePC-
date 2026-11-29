@@ -970,7 +970,7 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
   const closeBtn = document.getElementById("cinema-close"); const prevBtn = document.getElementById("cinema-prev"); const nextBtn = document.getElementById("cinema-next"); const showNav = !!(state.cinemaList && state.cinemaList.length > 1); if (prevBtn) prevBtn.style.display = showNav ? "flex" : "none"; if (nextBtn) nextBtn.style.display = showNav ? "flex" : "none";
 
   if (titleEl) titleEl.textContent = title || "";
-  if (dlEl) { dlEl.href = dlUrl || "#"; dlEl.setAttribute("download", title || ""); }
+  if (dlEl) { const u = dlUrl || "#"; dlEl.href = (u !== "#" && !u.includes("download=1")) ? (u + (u.includes("?") ? "&" : "?") + "download=1") : u; dlEl.setAttribute("download", title || ""); }
   if (closeBtn) closeBtn.onclick = stopCinemaMedia;
 
   if (ambCanvas) {
