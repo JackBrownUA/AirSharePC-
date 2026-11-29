@@ -43,7 +43,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
-
+      - name: Check Web JS syntax
+        run: |
+          node --check app/src/main/assets/web/app.js
+          node --check app/src/main/assets/web/login.js
+          
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
