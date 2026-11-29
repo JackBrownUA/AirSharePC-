@@ -784,7 +784,7 @@ class HttpServer(
 
         val extra = LinkedHashMap<String, String>()
         extra["Accept-Ranges"] = "bytes"
-        extra["Cache-Control"] = if (mime.startsWith("video/") || mime.startsWith("audio/")) "private, max-age=300" else "no-store"
+        extra["Cache-Control"] = "no-store"
         if (sandboxed) extra["Content-Security-Policy"] = "sandbox"
         if (forceAttach) extra["Content-Disposition"] = SecurityManager.makeContentDisposition(file.name, "attachment")
 
@@ -808,7 +808,7 @@ class HttpServer(
                 } else {
                     val sVal = sStr.toLongOrNull()
                     val isMediaStream = mime.startsWith("video/") || mime.startsWith("audio/")
-                    val eVal = if (eStr.isEmpty()) { if (isMediaStream) minOf(size - 1L, (sVal ?: 0L) + 4L * 1024L * 1024L - 1L) else size - 1L } else eStr.toLongOrNull()
+                    val eVal = if (eStr.isEmpty()) { if (isMediaStream) minOf(size - 1L, (sVal ?: 0L) + 1L * 1024L * 1024L - 1L) else size - 1L } else eStr.toLongOrNull()
                     if (sVal == null || eVal == null || sVal < 0L || sVal >= size || eVal < sVal) {
                         writeHeaders(out, 416, "Range Not Satisfiable", "text/plain", 0L, mapOf("Content-Range" to "bytes */$size"))
                         out.flush()
@@ -831,7 +831,7 @@ class HttpServer(
         out.flush()
         if (headOnly || contentLen == 0L) return
 
-        val buf = ByteArray(STREAM_BUF)
+        val buf = ByteArray(if (mime.startsWith("video/") || mime.startsWith("audio/")) 65536 else STREAM_BUF)
         var left = contentLen
         var done = start
         var lastProg = 0L
@@ -843,7 +843,7 @@ class HttpServer(
                 out.write(buf, 0, r); if (mime.startsWith("video/") || mime.startsWith("audio/")) out.flush()
                 left -= r
                 done += r
-                if (forceAttach || (!isThumb && size >= 65536L)) {
+                if (forceAttach) {
                     val now = System.currentTimeMillis()
                     if (now - lastProg >= 150L || left == 0L) {
                         lastProg = now
