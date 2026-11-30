@@ -726,11 +726,11 @@ fun AuthChallengeModal(
     canUseBiometrics: Boolean,
     onBiometricClick: (trusted: Boolean) -> Unit,
     onPairClick: (pair: String, trusted: Boolean) -> Unit,
-    onDirectApprove: (trusted: Boolean) -> Unit,
+    onDirectApprove: (trusted: Boolean) -> Unit = {},
     onDeny: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    var trustedChoice by remember(challenge.id) { mutableStateOf(true) }
+    var trustedChoice by remember(challenge.id) { mutableStateOf(false) }
     val isAccessChange = challenge.action == "access_change"
 
     OriginalModalDialog(
@@ -756,16 +756,15 @@ fun AuthChallengeModal(
                 tint = palette.blue,
                 modifier = Modifier.size(22.dp),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(8.dp)); Column { if (!isAccessChange) { Text("${challenge.device} • ${challenge.ip}", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = palette.text) }
             Text(
                 text = if (isAccessChange) {
                     tr("auth_access_sub", arrayOf("ip" to challenge.ip, "folder" to folderName))
                 } else {
-                    "${challenge.device} (${challenge.ip})\n${tr("auth_req_sub", arrayOf("ip" to challenge.ip))}"
+                    tr("auth_req_sub", arrayOf("ip" to challenge.ip))
                 },
                 fontSize = 12.5.sp,
-                color = palette.subtext,
-            )
+                color = palette.subtext, ) }
         }
 
         if (!isAccessChange) {
@@ -805,14 +804,7 @@ fun AuthChallengeModal(
                 }
             } else {
                 Text(tr("bio_unavailable", emptyArray()), fontSize = 12.sp, color = palette.amber)
-                Button(
-                    onClick = { onDirectApprove(trustedChoice) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.green, contentColor = Color.White),
-                ) {
-                    Text(tr("auth_btn_allow", emptyArray()))
-                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { challenge.pairs.forEach { code -> Button(onClick = { onPairClick(code, trustedChoice) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = palette.blue, contentColor = Color.White)) { Text(code, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) } } }
             }
         }
     }
