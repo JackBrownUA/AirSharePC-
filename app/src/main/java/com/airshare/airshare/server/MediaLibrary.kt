@@ -19,6 +19,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Semaphore
+import com.airshare.airshare.AppLog
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 data class MediaItem(
     val id: Long,
@@ -31,12 +34,38 @@ data class MediaItem(
     val kind: String,
 )
 
+sealed class ThumbResult { class Ok(val bytes: ByteArray) : ThumbResult(); object Busy : ThumbResult(); object NotFound : ThumbResult() }
+
 class MediaLibrary(private val context: Context, private val store: SettingsStore) {
     private val cacheLock = Any()
     private var cachedAtMs = 0L
     private var cachedItems: List<MediaItem> = emptyList()
     private val thumbDir = File(context.cacheDir, "airshare_thumbs").apply { mkdirs() }
     private val thumbSemaphore = Semaphore(3)
+private val queryLock = Any()
+private val thumbWriteCount = AtomicInteger(0)
+
+companion object {
+const val MAX_THUMB_CACHE_BYTES = 200L * 1024L * 1024L
+}
+
+init {
+pruneThumbCacheIfNeeded(force = true)
+}
+
+    fun pruneThumbCacheIfNeeded(force: Boolean = false) {
+        if (!force && thumbWriteCount.incrementAndGet() % 100 != 0) return
+        try {
+            val files = thumbDir.listFiles()?.filter { it.isFile } ?: return
+            var total = files.sumOf { it.length() }
+            if (total <= MAX_THUMB_CACHE_BYTES) return
+            for (f in files.sortedBy { it.lastModified() }) {
+                if (total <= MAX_THUMB_CACHE_BYTES) break
+                val len = f.length()
+                if (f.delete()) total -= len
+            }
+        } catch (_: Exception) {}
+    }
     
     fun invalidateCache() = synchronized(cacheLock) {
         cachedAtMs = 0L
@@ -50,6 +79,13 @@ class MediaLibrary(private val context: Context, private val store: SettingsStor
                 return cachedItems
             }
         }
+        synchronized(queryLock) {
+            val now2 = System.currentTimeMillis()
+            synchronized(cacheLock) {
+                if (cachedItems.isNotEmpty() && (now2 - cachedAtMs) < 30_000L) {
+                    return cachedItems
+                }
+            }
         val rootDir = store.getRootStorageDir()
         val rootPath = try { rootDir.canonicalPath } catch (_: Exception) { rootDir.absolutePath }
         val result = ArrayList<MediaItem>(2048)
@@ -109,6 +145,7 @@ class MediaLibrary(private val context: Context, private val store: SettingsStor
             cachedAtMs = System.currentTimeMillis()
         }
         return result
+        }
     }
 
     fun getGalleryPage(
@@ -183,18 +220,22 @@ class MediaLibrary(private val context: Context, private val store: SettingsStor
             .put("has_more", (safeOff + safeLim) < total)
     }
 
-    fun getOrCreateThumbnail(file: File, mediaId: Long = 0L): ByteArray? {
-        if (!file.isFile) return null
-        val keyRaw = "${file.canonicalPath}:${file.lastModified()}:${file.length()}"
+      fun getOrCreateThumbnailResult(file: File, mediaId: Long = 0L): ThumbResult {
+        if (!file.isFile) return ThumbResult.NotFound
+        val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
+        if (ext !in SecurityManager.IMAGE_EXTS && ext !in SecurityManager.VIDEO_EXTS) return ThumbResult.NotFound
+        val canonical = try { file.canonicalPath } catch (_: Exception) { return ThumbResult.NotFound }
+        val keyRaw = "$canonical:${file.lastModified()}:${file.length()}"
         val key = MessageDigest.getInstance("SHA-1").digest(keyRaw.toByteArray()).joinToString("") { "%02x".format(it) }
         val cacheFile = File(thumbDir, "$key.webp")
         if (cacheFile.isFile) {
-            return try { cacheFile.readBytes() } catch (_: Exception) { null }
+            val cached = try { cacheFile.readBytes() } catch (_: Exception) { null }
+            if (cached != null) return ThumbResult.Ok(cached)
         }
 
-        val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
         var bmp: Bitmap? = null
-       thumbSemaphore.acquire()
+        val acquired = try { thumbSemaphore.tryAcquire(2, TimeUnit.SECONDS) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); false }
+        if (!acquired) return ThumbResult.Busy
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaId > 0L) {
                 val baseUri = if (ext in SecurityManager.VIDEO_EXTS) {
@@ -235,8 +276,9 @@ class MediaLibrary(private val context: Context, private val store: SettingsStor
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, opts)
                 var sample = 1
-                while ((opts.outWidth / sample) > 640 && (opts.outHeight / sample) > 640) sample *= 2
-                val opts2 = BitmapFactory.Options().apply { inSampleSize = sample }
+             val w = opts.outWidth; val h = opts.outHeight
+                while (maxOf(w, h) / sample > 640) sample *= 2
+                val opts2 = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 }
                 bmp = BitmapFactory.decodeFile(file.absolutePath, opts2)
             }
             if (bmp != null) {
@@ -244,15 +286,22 @@ class MediaLibrary(private val context: Context, private val store: SettingsStor
                 val fmt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
                 bmp.compress(fmt, 76, baos)
                 val bytes = baos.toByteArray()
-                bmp.recycle()
+                bmp.recycle(); bmp = null
                 if (bytes.isNotEmpty()) {
-                    try { cacheFile.writeBytes(bytes) } catch (_: Exception) {}
-                    return bytes
+                    try { cacheFile.writeBytes(bytes; pruneThumbCacheIfNeeded()) } catch (_: Exception) {}
+                    return ThumbResult.Ok(bytes)
                 }
             }
         } catch (_: Exception) {
             try { bmp?.recycle() } catch (_: Exception) {}
+        } catch (e: OutOfMemoryError) {
+            AppLog.w("MediaLibrary", "OOM generating thumbnail for ${file.name}", e)
+            try { bmp?.recycle() } catch (_: Exception) {}
+            return ThumbResult.NotFound
         } finally { thumbSemaphore.release() }
-        return null
+        return ThumbResult.NotFound
     }
+
+    fun getOrCreateThumbnail(file: File, mediaId: Long = 0L): ByteArray? =
+        (getOrCreateThumbnailResult(file, mediaId) as? ThumbResult.Ok)?.bytes
 }
