@@ -348,11 +348,11 @@ class HttpServer(
                 }
                 method == "GET" && path == "/zip" -> {
                     val rel = (query["dir"]?.firstOrNull() ?: query["path"]?.firstOrNull() ?: "").replace("\u0000", "").trimStart('/')
-                    streamFolderZip(out, File(activeStorage(), rel))
+                    streamFolderZip(out, File(activeStorage(), rel), showHidden = session.trusted && store.showHidden)
                 }
                 method == "GET" && path == "/download_selected" -> {
                     val files = (query["files"] ?: emptyList()) + (query["p"] ?: emptyList())
-                    streamSelectedZip(out, files)
+                    streamSelectedZip(out, files, showHidden = session.trusted && store.showHidden)
                 }
                 method == "POST" && path == "/upload" -> {
                     if (!session.trusted) {
@@ -588,19 +588,19 @@ class HttpServer(
 
         when (op) {
             "rename" -> {
-                val (ok, msg) = FileOps.renameItem(storage, obj.optString("path"), obj.optString("new_name"))
-                if (ok) FileOps.invalidateRecentCache(); sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
+                val oldPath = obj.optString("path"); val newName = obj.optString("new_name"); if (AccessPolicy.isInternalPath(oldPath) || AccessPolicy.isInternalPath(newName)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.renameItem(storage, oldPath, newName)
+                if (ok) { FileOps.invalidateRecentCache(); val rootStorage = store.getRootStorageDir(); val oldFile = File(storage, oldPath); val newFile = File(oldFile.parentFile ?: storage, newName); val oldFullRel = AccessPolicy.relativePath(rootStorage, oldFile); val newFullRel = AccessPolicy.relativePath(rootStorage, newFile); if (!oldFullRel.isNullOrBlank() && !newFullRel.isNullOrBlank()) store.renameEntryPrefix(oldFullRel, newFullRel) }; sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
             }
             "move", "copy" -> {
-                val (ok, done) = FileOps.moveOrCopyItems(storage, jsonStringList("paths"), obj.optString("dest_dir"), op == "copy")
+                val paths = jsonStringList("paths"); val destDir = obj.optString("dest_dir"); if (paths.any { AccessPolicy.isInternalPath(it) } || AccessPolicy.isInternalPath(destDir)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, done) = FileOps.moveOrCopyItems(storage, paths, destDir, op == "copy")
                 if (ok) FileOps.invalidateRecentCache(); sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("done", JSONArray(done)))
             }
             "mkdir" -> {
-                val (ok, msg) = FileOps.createFolder(storage, obj.optString("dir"), obj.optString("name"))
+                val dir = obj.optString("dir"); val name = obj.optString("name"); if (AccessPolicy.isInternalPath(dir) || AccessPolicy.isInternalPath(name)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.createFolder(storage, dir, name)
                 sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
             }
             "delete" -> {
-                val moved = FileOps.moveToTrash(storage, jsonStringList("paths"))
+                val paths = jsonStringList("paths"); if (paths.any { AccessPolicy.isInternalPath(it) }) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val moved = FileOps.moveToTrash(storage, paths)
                 mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache()
                 sendJson(out, if (moved.isNotEmpty()) 200 else 400, JSONObject().put("ok", moved.isNotEmpty()).put("moved", JSONArray(moved)))
             }
@@ -850,16 +850,17 @@ class HttpServer(
         }
     }
 
-    private fun streamFolderZip(out: OutputStream, folder: File) {
+    private fun streamFolderZip(out: OutputStream, folder: File, showHidden: Boolean = false) {
         val storage = activeStorage()
+        val hidden = store.hiddenItems.toSet(); val rootStorage = store.getRootStorageDir()
         if (!SecurityManager.isWithinStorage(storage, folder) || !folder.isDirectory) {
             sendText(out, 404, "Not Found", "Directory not found")
             return
         }
         val entries = mutableListOf<Pair<File, String>>()
         val parentPath = folder.parentFile?.canonicalPath ?: storage.canonicalPath
-        folder.walkTopDown().forEach { f ->
-            if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f)) {
+        folder.walkTopDown().onEnter { d -> val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name; !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden))) }.forEach { f ->
+            if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
                 val arc = f.canonicalPath.removePrefix(parentPath).trimStart(File.separatorChar).replace("\\", "/")
                 entries.add(f to arc)
             }
@@ -867,8 +868,9 @@ class HttpServer(
         streamZipEntries(out, "${folder.name.ifBlank { "archive" }}.zip", entries)
     }
 
-    private fun streamSelectedZip(out: OutputStream, relPaths: List<String>) {
+    private fun streamSelectedZip(out: OutputStream, relPaths: List<String>, showHidden: Boolean = false) {
         val storage = activeStorage()
+        val hidden = store.hiddenItems.toSet(); val rootStorage = store.getRootStorageDir()
         val entries = mutableListOf<Pair<File, String>>()
         val seen = HashSet<String>()
         val rootCanon = storage.canonicalPath
@@ -877,12 +879,12 @@ class HttpServer(
             if (clean.isEmpty()) continue
             val cand = File(storage, clean)
             if (!SecurityManager.isWithinStorage(storage, cand) || !cand.exists()) continue
-            if (cand.isFile && !FileOps.isInternalHidden(cand.name)) {
+            if (cand.isFile && !FileOps.isInternalHidden(cand.name) && AccessPolicy.canRead(storage, cand, hidden, showHidden, false, rootStorage)) {
                 val arc = cand.canonicalPath.removePrefix(rootCanon).trimStart(File.separatorChar).replace("\\", "/")
                 if (seen.add(arc)) entries.add(cand to arc)
             } else if (cand.isDirectory) {
-                cand.walkTopDown().forEach { f ->
-                    if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f)) {
+                cand.walkTopDown().onEnter { d -> val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name; !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden))) }.forEach { f ->
+                    if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
                         val arc = f.canonicalPath.removePrefix(rootCanon).trimStart(File.separatorChar).replace("\\", "/")
                         if (seen.add(arc)) entries.add(f to arc)
                     }
