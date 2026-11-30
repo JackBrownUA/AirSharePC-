@@ -98,7 +98,7 @@ object SecurityManager {
     }
 
     fun makeContentDisposition(filename: String, disposition: String = "attachment"): String {
-        val clean = File(filename).name.replace("\"", "_").replace("\r", "").replace("\n", "")
+        val clean = File(filename).name.replace("\"", "_").replace("\\", "_").replace(";", "_").replace("\r", "").replace("\n", "")
         val ascii = clean.filter { it.code in 32..126 }.trim().let {
             if (it.isEmpty() || it.startsWith(".")) {
                 val dot = clean.lastIndexOf('.')
@@ -110,19 +110,40 @@ object SecurityManager {
         return "$disposition; filename=\"$ascii\"; filename*=UTF-8''$utf8"
     }
 
-    fun reserveUniqueFile(dir: File, filename: String): File {
-        val dot = filename.lastIndexOf('.')
-        val stem = if (dot > 0) filename.substring(0, dot) else filename
-        val ext = if (dot > 0) filename.substring(dot) else ""
-        var counter = 0
-        while (true) {
-            val name = if (counter == 0) filename else "$stem ($counter)$ext"
-            val cand = File(dir, name)
-            try {
-                if (cand.createNewFile()) return cand
-            } catch (_: Exception) {}
-            counter++
+    fun truncateFileName(filename: String, maxBytes: Int = 200): String {
+        val clean = File(filename).name.replace("\u0000", "").ifBlank { "file" }
+        if (clean.toByteArray(Charsets.UTF_8).size <= maxBytes) return clean
+        val dot = clean.lastIndexOf('.')
+        val rawStem = if (dot > 0) clean.substring(0, dot) else clean
+        val rawExt = if (dot > 0) clean.substring(dot) else ""
+        val ext = if (rawExt.toByteArray(Charsets.UTF_8).size <= 32) rawExt else ""
+        val stemBudget = (maxBytes - ext.toByteArray(Charsets.UTF_8).size).coerceAtLeast(16)
+        val sb = StringBuilder()
+        var used = 0
+        var i = 0
+        while (i < rawStem.length) {
+            val cp = rawStem.codePointAt(i)
+            val ch = String(Character.toChars(cp))
+            val bLen = ch.toByteArray(Charsets.UTF_8).size
+            if (used + bLen > stemBudget) break
+            sb.append(ch)
+            used += bLen
+            i += Character.charCount(cp)
         }
+        return sb.toString().ifBlank { "file" } + ext
+    }
+
+    fun reserveUniqueFile(dir: File, filename: String): File {
+        val safe = truncateFileName(filename, maxBytes = 200)
+        val dot = safe.lastIndexOf('.')
+        val stem = if (dot > 0) safe.substring(0, dot) else safe
+        val ext = if (dot > 0) safe.substring(dot) else ""
+        for (counter in 0..999) {
+            val name = if (counter == 0) safe else "$stem ($counter)$ext"
+            val cand = File(dir, name)
+            if (cand.createNewFile()) return cand
+        }
+        throw java.io.IOException("Cannot reserve unique file name")
     }
 
     fun computeCachedSha256(file: File): String {
@@ -253,6 +274,10 @@ object SecurityManager {
         if (s.ip == ip && constantTimeEquals(s.pwd, expectedPwd)) return s
         null
     }
+
+    fun removeSession(token: String?) = synchronized(lock) { if (!token.isNullOrBlank()) sessions.remove(token) }
+
+    fun cleanupExpired() = synchronized(lock) { val now = System.currentTimeMillis(); sessions.entries.removeIf { now - it.value.createdMs > SESSION_TTL_MS }; challenges.entries.removeIf { now - it.value.createdMs > CHALLENGE_TTL_MS } }
 
     fun createChallenge(
         ip: String,
