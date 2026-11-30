@@ -171,12 +171,13 @@ class MainActivity : FragmentActivity() {
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    SecurityManager.resolveChallenge(
+                    val (ok, _) = SecurityManager.resolveChallenge(
                         cid = challenge.id,
                         approve = true,
                         trusted = trusted,
                         biometricOk = true,
                     )
+                    if (ok && trusted) store.trustDevice(challenge.deviceId)
                     AppState.setPendingChallenge(null)
                     AppState.bumpDevices()
                 }
@@ -633,6 +634,7 @@ class MainActivity : FragmentActivity() {
                             approve = true,
                             trusted = trusted,
                         )
+                        if (ok && trusted) store.trustDevice(ch.deviceId)
                         AppState.setPendingChallenge(null)
                         if (!ok && status == "mismatch") SecurityManager.registerAuthFailure(ch.ip)
                         AppState.bumpDevices()
@@ -644,10 +646,12 @@ class MainActivity : FragmentActivity() {
                     },
                     onDeny = {
                         SecurityManager.resolveChallenge(cid = ch.id, approve = false)
+                        SecurityManager.registerChallengeRejection(ch.ip)
                         AppState.setPendingChallenge(null)
                     },
                     onCancel = {
                         SecurityManager.resolveChallenge(cid = ch.id, approve = false, cancelled = true)
+                        SecurityManager.registerChallengeRejection(ch.ip)
                         AppState.setPendingChallenge(null)
                     },
                 )
@@ -738,6 +742,7 @@ class MainActivity : FragmentActivity() {
                                             selected = isTrusted,
                                             onClick = {
                                                 SecurityManager.setIpTrusted(cleanIp, !isTrusted)
+                                                if (isTrusted) store.revokeDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
                                                 AppState.bumpDevices()
                                             },
                                             label = { Text(if (isTrusted) t("btn_trust") else t("btn_guest"), fontSize = 11.sp) },
@@ -745,6 +750,7 @@ class MainActivity : FragmentActivity() {
                                         OutlinedButton(
                                             onClick = {
                                                 SecurityManager.setIpDisconnected(cleanIp, !isDisc)
+                                               if (!isDisc) store.revokeDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
                                                 AppState.bumpDevices()
                                             },
                                         ) {
