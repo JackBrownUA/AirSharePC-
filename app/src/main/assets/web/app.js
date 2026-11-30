@@ -297,7 +297,7 @@ if (btnHide) {
         icon.loading = "lazy";
         icon.alt = item.name || "";
         icon.src = "/file/" + encPath(item.rel_path) + "?thumb=1";
-const       const thumbUrl = icon.src; let thumbRetries = 0; icon.onerror = () => { if (thumbRetries < 2) { thumbRetries++; setTimeout(() => { icon.src = thumbUrl + "&r=" + thumbRetries; }, thumbRetries * 1000); } else { const fb = document.createElement("div"); fb.className = "file-icon"; fb.innerHTML = fileIconSvg(item.name, isDir, item.kind); icon.replaceWith(fb); } };
+       const thumbUrl = icon.src; let thumbRetries = 0; icon.onerror = () => { if (thumbRetries < 2) { thumbRetries++; setTimeout(() => { icon.src = thumbUrl + "&r=" + thumbRetries; }, thumbRetries * 1000); } else { const fb = document.createElement("div"); fb.className = "file-icon"; fb.innerHTML = fileIconSvg(item.name, isDir, item.kind); icon.replaceWith(fb); } };
       } else {
         icon = document.createElement("div");
       icon.className = "file-icon";
