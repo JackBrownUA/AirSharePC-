@@ -865,7 +865,7 @@ class MainActivity : FragmentActivity() {
                         TextButton(onClick = { showSecurityModal = false }) { Text(t("cancel"), color = palette.subtext) }
                         Button(
                             onClick = {
-                                if (!store.isWeakPin(pinInput)) {
+                                if (!SettingsStore.isWeakPin(pinInput)) {
                                     store.password = pinInput.trim()
                                     currentPin = store.password
                                 }
@@ -883,7 +883,7 @@ class MainActivity : FragmentActivity() {
                         label = { Text(t("pin_new")) },
                     )
                     TextButton(onClick = {
-                        val fresh = store.generatePin()
+                        val fresh = SettingsStore.generatePin()
                         pinInput = fresh
                         store.password = fresh
                         currentPin = fresh
