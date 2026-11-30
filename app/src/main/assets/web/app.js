@@ -297,7 +297,8 @@ if (btnHide) {
         icon.loading = "lazy";
         icon.alt = item.name || "";
         icon.src = "/file/" + encPath(item.rel_path) + "?thumb=1";
-        } else {
+const       const thumbUrl = icon.src; let thumbRetries = 0; icon.onerror = () => { if (thumbRetries < 2) { thumbRetries++; setTimeout(() => { icon.src = thumbUrl + "&r=" + thumbRetries; }, thumbRetries * 1000); } else { const fb = document.createElement("div"); fb.className = "file-icon"; fb.innerHTML = fileIconSvg(item.name, isDir, item.kind); icon.replaceWith(fb); } };
+      } else {
         icon = document.createElement("div");
       icon.className = "file-icon";
       icon.innerHTML = fileIconSvg(item.name, isDir, item.kind);
@@ -551,6 +552,7 @@ if (btnHide) {
         card.innerHTML = `<img loading="lazy" draggable="false" src="${thumbUrl}" alt="${esc(item.name)}">
           ${(item.kind === "vid" || item.kind === "video") ? '<div class="video-badge">▶</div>' : ""}
           <div class="media-meta">${esc(item.name)}</div>`; const cb = document.createElement("input"); cb.type = "checkbox"; cb.className = "file-cb media-cb"; cb.checked = state.selected.has(item.rel_path); cb.addEventListener("click", (ev) => ev.stopPropagation()); cb.addEventListener("change", () => { if (cb.checked) state.selected.add(item.rel_path); else state.selected.delete(item.rel_path); card.classList.toggle("selected", cb.checked); updateSelectionUi(); }); card.prepend(cb);
+         const gImg = card.querySelector("img"); if (gImg) { let gRetries = 0; gImg.onerror = () => { if (gRetries < 2) { gRetries++; setTimeout(() => { gImg.src = thumbUrl + "&r=" + gRetries; }, gRetries === 1 ? 1000 : 2000); } else { const fb = document.createElement("div"); fb.className = "file-icon"; fb.innerHTML = fileIconSvg(item.name, false, item.kind); gImg.replaceWith(fb); } }; }
         card.addEventListener("click", () => { const list = state.galleryGroups.flatMap(g => g.items.map(it => { const r = "/media/raw/" + encPath(it.rel_path); return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path }; })); const idx = list.findIndex(m => m.rel_path === item.rel_path); openCinemaList(list, idx >= 0 ? idx : 0); });
         card.addEventListener("contextmenu", (ev) => openCtxMenu(ev, item, { mode: "gallery" })); grid.appendChild(card);
       }
@@ -1186,7 +1188,8 @@ function initSkyCanvas() { const c = document.getElementById("skyCanvas"); if (!
     document.body.classList.toggle("wide-view", state.wideView); history.replaceState({ tab: "files", dir: "" }, "", window.location.pathname + window.location.search);
 
  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    setTxt("btn-access", "🔐 " + t("web_access_btn"));
+    ssetTxt("btn-logout", "🚪 " + (t("web_logout") || "Logout")); document.getElementById("btn-logout")?.addEventListener("click", async () => { try { await fetch("/logout", { method: "POST" }); } catch (_) {} window.location.href = "/"; });  
+    etTxt("btn-access", "🔐 " + t("web_access_btn"));
 setTxt("btn-wide", "⊞ " + t("web_view_toggle"));
 document.getElementById("btn-wide")?.classList.toggle("active", state.wideView);
 setTxt("lbl-parallax", "✨ " + t("web_parallax"));
