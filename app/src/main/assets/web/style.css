@@ -927,3 +927,35 @@ body.light .lang-dropdown .lang-opt.active, body.light .lang-dropdown .lang-opti
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 
+/* === v2.0.3 Fixes: True Outer Ambilight, 60fps View Transition & Gallery Load-More Spacing === */
+#cinema-card {
+  position: relative;
+  overflow: visible !important;
+  z-index: 1;
+}
+.ambilight-canvas {
+  position: absolute !important;
+  inset: -52px !important;
+  width: calc(100% + 104px) !important;
+  height: calc(100% + 104px) !important;
+  z-index: -1 !important;
+  border-radius: 36px;
+  filter: blur(56px) saturate(2.1) brightness(1.18) !important;
+  opacity: 0.92 !important;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+.ambilight-canvas.amb-off {
+  opacity: 0 !important;
+}
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 26px;
+  padding-bottom: 12px;
+}
+body.animating-view .file-row {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  will-change: transform;
+}
