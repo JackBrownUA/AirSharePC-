@@ -11,6 +11,8 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.security.SecureRandom
 import java.util.Locale
+import com.airshare.airshare.server.FolderKey
+import java.security.MessageDigest
 
 data class StorageStats(
     val usedGb: Double,
@@ -61,12 +63,14 @@ class SettingsStore(private val context: Context) {
             }
             return String.format(Locale.US, "%.1f %s", v, units[idx])
         }
+
+        fun sha256Hex(raw: String): String = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
 
     fun isWeakPin(pin: String): Boolean {
         val v = pin.trim()
         if (v.length < 6) return true
-        if (v == "06102000") return true
+        if (v.all { it.isDigit() } && Regex("^(\\d{1,3})\\1+$").matches(v)) return true
         if (v.toSet().size <= 1) return true
         if (v.all { it.isDigit() } && WEAK_SEQ.contains(v)) return true
         return false
@@ -74,10 +78,10 @@ class SettingsStore(private val context: Context) {
 
     fun generatePin(): String {
         repeat(32) {
-            val pin = String.format(Locale.US, "%06d", rng.nextInt(1_000_000))
+            val pin = String.format(Locale.US, "%08d", rng.nextInt(100_000_000))
             if (!isWeakPin(pin)) return pin
         }
-        return (100000 + rng.nextInt(900000)).toString()
+        return (10_000_000 + rng.nextInt(90_000_000)).toString()
     }
 
     var password: String
@@ -166,6 +170,49 @@ class SettingsStore(private val context: Context) {
         get() = readStringList("hidden_albums", emptyList())
         set(value) = writeStringList("hidden_albums", value.distinct().take(100))
 
+    var trustedDevices: Set<String>
+        get() = readStringList("trusted_devices_sha", emptyList()).toSet()
+        set(value) = writeStringList("trusted_devices_sha", value.toList().distinct().take(64))
+
+    fun isDeviceTrusted(deviceId: String?): Boolean {
+        val clean = deviceId?.trim().orEmpty()
+        if (clean.length < 16) return false
+        return sha256Hex(clean) in trustedDevices
+    }
+
+    fun trustDevice(deviceId: String?) {
+        val clean = deviceId?.trim().orEmpty()
+        if (clean.length < 16) return
+        trustedDevices = trustedDevices + sha256Hex(clean)
+    }
+
+    fun revokeDevice(deviceId: String?) {
+        val clean = deviceId?.trim().orEmpty()
+        if (clean.isEmpty()) return
+        trustedDevices = trustedDevices - sha256Hex(clean)
+    }
+
+    fun revokeDevices(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val hashes = ids.mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() }?.let(::sha256Hex) }.toSet()
+        if (hashes.isNotEmpty()) trustedDevices = trustedDevices - hashes
+    }
+
+    fun renameEntryPrefix(oldRel: String, newRel: String) {
+        val oldClean = oldRel.replace("\\", "/").trim('/')
+        val newClean = newRel.replace("\\", "/").trim('/')
+        if (oldClean.isEmpty() || newClean.isEmpty() || oldClean == newClean) return
+        fun remap(list: List<String>): List<String> = list.map { entry ->
+            val e = entry.replace("\\", "/").trim('/')
+            when {
+                e == oldClean -> newClean
+                e.startsWith("$oldClean/") -> "$newClean/${e.removePrefix("$oldClean/")}"
+                else -> entry
+            }
+        }
+        hiddenItems = remap(hiddenItems)
+        favorites = remap(favorites)
+    }
     private fun readStringList(key: String, default: List<String>): List<String> {
         val raw = prefs.getString(key, null) ?: return default
         return try {
@@ -186,11 +233,11 @@ class SettingsStore(private val context: Context) {
 
     fun resolveFolder(key: String): File {
         val root = getRootStorageDir()
-        val target = when (key) {
-            "all", "All Storage" -> root
-            "camera", "Camera Roll" -> File(root, "DCIM")
-            "documents", "Documents" -> File(root, "Documents")
-            else -> File(root, "Download")
+        val target = when (FolderKey.fromAny(key) ?: FolderKey.DOWNLOADS) {
+            FolderKey.ALL -> root
+            FolderKey.CAMERA -> File(root, "DCIM")
+            FolderKey.DOCUMENTS -> File(root, "Documents")
+            FolderKey.DOWNLOADS -> File(root, "Download")
         }
         if (!target.exists()) target.mkdirs()
         return if (target.isDirectory) target else root
