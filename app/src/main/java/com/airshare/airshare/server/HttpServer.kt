@@ -228,7 +228,7 @@ class HttpServer(
                 return
             }
 
-            val (rateOk, retrySec) = SecurityManager.checkRateLimit(ip)
+            val (globalOk, globalRetry) = SecurityManager.checkGlobalPinLimit(); if (!globalOk) { sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to globalRetry)), extraHeaders = mapOf("Retry-After" to globalRetry.toString())); return }; val (rateOk, retrySec) = SecurityManager.checkRateLimit(ip)
             if (!rateOk) {
                 val msg = AppI18n.tr(context, "web_rate_limit", lang, "sec" to retrySec)
                 if (path.startsWith("/api/")) {
@@ -287,7 +287,7 @@ class HttpServer(
                     )
                 }
                method == "GET" && path == "/api/status" -> { sendJson(out, 200, JSONObject().put("trusted", session.trusted).put("active_folder", store.activeFolderKey).put("show_hidden", session.trusted && store.showHidden).put("lang", lang)) }
-                method == "POST" && path == "/api/role" -> { val raw = readBodyBytes(ins, headers, 4096).toString(Charsets.UTF_8); val obj = try { JSONObject(raw.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }; if (obj.optBoolean("trusted", false)) { sendJson(out, 403, JSONObject().put("error", "Trusted device required")) } else { SecurityManager.setIpTrusted(ip, false); AppState.bumpDevices(); val tok = SecurityManager.createSessionToken(ip, store.password, trusted = false); sendJson(out, 200, JSONObject().put("ok", true).put("trusted", false), extraHeaders = mapOf("Set-Cookie" to "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax")) } }
+                method == "POST" && path == "/api/role" -> { val raw = readBodyBytes(ins, headers, 4096).toString(Charsets.UTF_8); val obj = try { JSONObject(raw.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }; if (obj.optBoolean("trusted", false)) { sendJson(out, 403, JSONObject().put("error", "Trusted device required")) } else { SecurityManager.setIpTrusted(ip, false); store.revokeDevice(session.deviceId); store.revokeDevices(SecurityManager.getDeviceIdsForIp(ip)); AppState.bumpDevices(); val tok = SecurityManager.createSessionToken(ip, store.password, trusted = false, deviceId = session.deviceId); sendJson(out, 200, JSONObject().put("ok", true).put("trusted", false), extraHeaders = mapOf("Set-Cookie" to "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax")) } }
                 method == "GET" && path == "/api/folders" -> {
                     if (!session.trusted) {
                         sendJson(out, 403, JSONObject().put("error", "Trusted device required"))
@@ -403,21 +403,21 @@ class HttpServer(
         AppState.showToast(AppI18n.tr(context, "toast_connected", store.language, "dev" to osName, "ip" to ip))
     }
 
-    private fun handleAuthStart(ins: InputStream, out: OutputStream, ip: String, headers: Map<String, String>, lang: String) {
-        val (rateOk, retrySec) = SecurityManager.checkRateLimit(ip)
+    private fun handleAuthStart(ins: InputStream, out: OutputStream, ip: String, headers: Map<String, String>, lang: String) { val (startOk, startRetry) = SecurityManager.checkAuthStartLimit(ip); if (!startOk) { sendJson(out, 429, JSONObject().put("error", "Too many requests").put("retry_after", startRetry), extraHeaders = mapOf("Retry-After" to startRetry.toString())); return }
+        val (globalOk, globalRetry) = SecurityManager.checkGlobalPinLimit(); if (!globalOk) { sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to globalRetry)), extraHeaders = mapOf("Retry-After" to globalRetry.toString())); return }; val (rateOk, retrySec) = SecurityManager.checkRateLimit(ip)
         if (!rateOk) {
             sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to retrySec)).put("retry_after", retrySec))
             return
         }
         val raw = readBodyBytes(ins, headers, 8192).toString(Charsets.UTF_8)
         val obj = try { JSONObject(raw.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
-        val mode = obj.optString("mode", "biometric")
+        val mode = obj.optString("mode", "biometric"); val actionCheck = obj.optString("action", "login"); if (actionCheck !in setOf("login", "upgrade_trusted") || mode !in setOf("biometric", "pairs")) { sendJson(out, 400, JSONObject().put("error", "Invalid auth parameters")); return }; val authCookies = parseCookies(headers["cookie"]); if (actionCheck == "upgrade_trusted" && SecurityManager.getSession(authCookies["airshare_auth"], ip, store.password) == null) { sendJson(out, 401, JSONObject().put("error", "Auth required")); return }; val devId = authCookies["airshare_dev"]?.takeIf { it.length >= 16 } ?: SecurityManager.randomHex(16)
         val action = obj.optString("action", "login")
         val folderKey = obj.optString("folder_key", "")
         val ch = SecurityManager.createChallenge(
             ip = ip,
             device = detectDeviceLabel(headers["user-agent"]),
-            mode = mode,
+            mode = mode, deviceId = devId,
             action = action,
             targetFolderKey = folderKey,
         )
@@ -443,26 +443,20 @@ class HttpServer(
             return
         }
         SecurityManager.clearAuthFailures(ip)
-        if (ch.action == "access_change" && ch.targetFolderKey.isNotBlank()) {
-            store.activeFolderKey = ch.targetFolderKey
-            AppState.setActiveFolder(ch.targetFolderKey)
-            onFolderChanged(ch.targetFolderKey)
-            sendJson(out, 200, JSONObject().put("ok", true).put("folder_key", ch.targetFolderKey))
-            return
-        }
-        val tok = SecurityManager.createSessionToken(ip, store.password, ch.trusted)
+        if (ch.trusted && ch.deviceId.isNotBlank()) store.trustDevice(ch.deviceId)
+        val tok = SecurityManager.createSessionToken(ip, store.password, ch.trusted, ch.deviceId); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = if (ch.deviceId.isNotBlank()) "$authCookie\r\nSet-Cookie: airshare_dev=${ch.deviceId}; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000" else authCookie
         sendJson(
             out,
             200,
             JSONObject().put("ok", true).put("trusted", ch.trusted),
-            extraHeaders = mapOf("Set-Cookie" to "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"),
+            extraHeaders = mapOf("Set-Cookie" to cookieHeader),
         )
     }
 
     private fun handlePinLogin(ins: InputStream, out: OutputStream, ip: String, headers: Map<String, String>, lang: String) {
-        val (rateOk, retrySec) = SecurityManager.checkRateLimit(ip)
+        val (globalOk, globalRetry) = SecurityManager.checkGlobalPinLimit(); if (!globalOk) { sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to globalRetry)), extraHeaders = mapOf("Retry-After" to globalRetry.toString())); return }; val (rateOk, retrySec) = SecurityManager.checkRateLimit(ip)
         if (!rateOk) {
-            sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to retrySec)))
+            sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to retrySec)), extraHeaders = mapOf("Retry-After" to retrySec.toString()))
             return
         }
         val raw = readBodyBytes(ins, headers, 8192).toString(Charsets.UTF_8)
@@ -473,20 +467,14 @@ class HttpServer(
 
         if (SecurityManager.constantTimeEquals(provided, store.password)) {
             SecurityManager.clearAuthFailures(ip)
-            if (action == "access_change" && folderKey.isNotBlank()) {
-                store.activeFolderKey = folderKey
-                AppState.setActiveFolder(folderKey)
-                onFolderChanged(folderKey)
-                sendJson(out, 200, JSONObject().put("ok", true).put("folder_key", folderKey))
-                return
-            }
-            val isFirstConnect = store.recentIps.none { it.substringAfterLast("•").trim() == ip }; val startTrusted = !isFirstConnect; if (isFirstConnect) { val ch = SecurityManager.createChallenge(ip = ip, device = detectDeviceLabel(headers["user-agent"]), mode = "biometric", action = "role_select", targetFolderKey = store.activeFolderKey); AppState.setPendingChallenge(ch) }
-            val tok = SecurityManager.createSessionToken(ip, store.password, trusted = startTrusted)
+            val devId = parseCookies(headers["cookie"])["airshare_dev"]?.takeIf { it.length >= 16 } ?: SecurityManager.randomHex(16); val startTrusted = store.isDeviceTrusted(devId)
+            if (!startTrusted) { val ch = SecurityManager.createChallenge(ip = ip, device = detectDeviceLabel(headers["user-agent"]), mode = "biometric", action = "role_select", targetFolderKey = store.activeFolderKey, deviceId = devId); AppState.setPendingChallenge(ch) }
+            val tok = SecurityManager.createSessionToken(ip, store.password, trusted = startTrusted, deviceId = devId); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = "$authCookie\r\nSet-Cookie: airshare_dev=$devId; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000"
             sendJson(
                 out,
                 200,
                 JSONObject().put("ok", true).put("trusted", startTrusted),
-                extraHeaders = mapOf("Set-Cookie" to "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"),
+                extraHeaders = mapOf("Set-Cookie" to cookieHeader),
             )
             return
         }
@@ -495,8 +483,7 @@ class HttpServer(
         AppState.showToast(AppI18n.tr(context, "toast_bad_pin", store.language, "ip" to ip), "error")
         if (locked) onLockoutAlert(ip, count)
         val code = if (locked) 429 else 401
-        val err = if (locked) AppI18n.tr(context, "web_rate_limit", lang, "sec" to 300) else AppI18n.tr(context, "pin_hint", lang)
-        sendJson(out, code, JSONObject().put("error", err))
+        val retryAfter = if (locked) SecurityManager.checkRateLimit(ip).second else 0; val err = if (locked) AppI18n.tr(context, "web_rate_limit", lang, "sec" to retryAfter) else AppI18n.tr(context, "pin_hint", lang); sendJson(out, code, JSONObject().put("error", err), extraHeaders = if (locked) mapOf("Retry-After" to retryAfter.toString()) else emptyMap())
     }
 
     private fun handleApiList(out: OutputStream, query: Map<String, List<String>>, trusted: Boolean, lang: String) {
