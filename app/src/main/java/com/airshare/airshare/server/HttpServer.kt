@@ -46,7 +46,7 @@ class HttpServer(
     private val lastActivityMs = AtomicLong(System.currentTimeMillis())
     private val activeTransfers = java.util.concurrent.atomic.AtomicInteger(0)
     private val ipConnections = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
-    private val ipUnauthConnections = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private val ipPreAuthConnections = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
 
     companion object {
         private const val MAX_UPLOAD_BYTES = 4L * 1024L * 1024L * 1024L
@@ -65,12 +65,14 @@ class HttpServer(
 
     fun start(bindIp: String?, port: Int): Boolean {
         stop()
-        if (bindIp.isNullOrBlank()) return false
         touchActivity()
         return try {
-            val ss = ServerSocket().apply {
-                reuseAddress = true
-                bind(java.net.InetSocketAddress(InetAddress.getByName(bindIp), port), 64)
+            val ss = ServerSocket()
+            ss.reuseAddress = true
+            if (!bindIp.isNullOrBlank()) {
+                ss.bind(java.net.InetSocketAddress(InetAddress.getByName(bindIp), port), 64)
+            } else {
+                ss.bind(java.net.InetSocketAddress(port), 64)
             }
             serverSocket = ss
             running = true
@@ -171,6 +173,7 @@ class HttpServer(
     }
 
     private fun handleClient(sock: Socket) {
+        try { sock.soTimeout = 10_000 } catch (_: Exception) {}
         val ip = sock.inetAddress?.hostAddress?.substringBefore("%") ?: "unknown"
         val ipCount = ipConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
         if (ipCount.incrementAndGet() > 16) {
@@ -178,7 +181,7 @@ class HttpServer(
             try { sock.close() } catch (_: Exception) {}
             return
         }
-        var unauthCount: java.util.concurrent.atomic.AtomicInteger? = ipUnauthConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
+        var unauthCount: java.util.concurrent.atomic.AtomicInteger? = ipPreAuthConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
         if (unauthCount!!.incrementAndGet() > 6) {
             unauthCount.decrementAndGet()
             ipCount.decrementAndGet()
