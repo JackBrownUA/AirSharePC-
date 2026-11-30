@@ -44,6 +44,9 @@ class HttpServer(
     private var acceptThread: Thread? = null
     private var pool: ExecutorService? = null
     private val lastActivityMs = AtomicLong(System.currentTimeMillis())
+    private val activeTransfers = java.util.concurrent.atomic.AtomicInteger(0)
+    private val ipConnections = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private val ipUnauthConnections = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
 
     companion object {
         private const val MAX_UPLOAD_BYTES = 4L * 1024L * 1024L * 1024L
@@ -55,33 +58,40 @@ class HttpServer(
         lastActivityMs.set(System.currentTimeMillis())
     }
 
-    fun getIdleSeconds(): Long =
-        ((System.currentTimeMillis() - lastActivityMs.get()) / 1000L).coerceAtLeast(0L)
+    fun getIdleSeconds(): Long {
+        if (activeTransfers.get() > 0) return 0L
+        return ((System.currentTimeMillis() - lastActivityMs.get()) / 1000L).coerceAtLeast(0L)
+    }
 
     fun start(bindIp: String?, port: Int): Boolean {
         stop()
+        if (bindIp.isNullOrBlank()) return false
         touchActivity()
         return try {
-            val ss = try {
-                if (!bindIp.isNullOrBlank()) {
-                    ServerSocket(port, 64, InetAddress.getByName(bindIp))
-                } else {
-                    ServerSocket(port, 64)
-                }
-            } catch (_: Exception) {
-                ServerSocket(port, 64)
+            val ss = ServerSocket().apply {
+                reuseAddress = true
+                bind(java.net.InetSocketAddress(InetAddress.getByName(bindIp), port), 64)
             }
-            ss.reuseAddress = true
             serverSocket = ss
             running = true
-            pool = Executors.newFixedThreadPool(24)
+            pool = java.util.concurrent.ThreadPoolExecutor(
+                16,
+                48,
+                30L,
+                java.util.concurrent.TimeUnit.SECONDS,
+                java.util.concurrent.ArrayBlockingQueue(128)
+            )
             acceptThread = Thread({
                 while (running) {
                     try {
                         val sock = ss.accept()
                         sock.tcpNoDelay = true
-                        sock.soTimeout = 30_000
-                        pool?.execute { handleClient(sock) }
+                        sock.soTimeout = 10_000
+                        try {
+                            pool?.execute { handleClient(sock) }
+                        } catch (_: java.util.concurrent.RejectedExecutionException) {
+                            try { sock.close() } catch (_: Exception) {}
+                        }
                     } catch (_: Exception) {
                         if (!running) break
                     }
@@ -161,21 +171,55 @@ class HttpServer(
     }
 
     private fun handleClient(sock: Socket) {
+        val ip = sock.inetAddress?.hostAddress?.substringBefore("%") ?: "unknown"
+        val ipCount = ipConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
+        if (ipCount.incrementAndGet() > 16) {
+            ipCount.decrementAndGet()
+            try { sock.close() } catch (_: Exception) {}
+            return
+        }
+        var unauthCount: java.util.concurrent.atomic.AtomicInteger? = ipUnauthConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
+        if (unauthCount!!.incrementAndGet() > 6) {
+            unauthCount.decrementAndGet()
+            ipCount.decrementAndGet()
+            try { sock.close() } catch (_: Exception) {}
+            return
+        }
         try {
             val ins = BufferedInputStream(sock.getInputStream(), 65536)
             val out = BufferedOutputStream(sock.getOutputStream(), 65536)
-            val ip = sock.inetAddress?.hostAddress?.substringBefore("%") ?: "unknown"
 
             val reqLine = readLine(ins) ?: return
+            if (reqLine.length > 16384) {
+                sendText(out, 431, "Request Header Fields Too Large", "Header too large")
+                return
+            }
             val parts = reqLine.split(" ")
             if (parts.size < 2) return
             val method = parts[0].uppercase(Locale.ROOT)
             val rawTarget = parts[1]
 
             val headers = HashMap<String, String>()
+            val headerDeadlineNs = System.nanoTime() + 15_000_000_000L
+            var headerBytes = reqLine.length
+            var headerCount = 0
             while (true) {
+                if (System.nanoTime() > headerDeadlineNs) {
+                    sendText(out, 408, "Request Timeout", "Header timeout")
+                    return
+                }
                 val line = readLine(ins) ?: break
+                if (line.length > 16384) {
+                    sendText(out, 431, "Request Header Fields Too Large", "Header too large")
+                    return
+                }
                 if (line.isEmpty()) break
+                headerBytes += line.length
+                headerCount++
+                if (headerCount > 64 || headerBytes > 32768) {
+                    sendText(out, 431, "Request Header Fields Too Large", "Header too large")
+                    return
+                }
                 val colon = line.indexOf(':')
                 if (colon > 0) {
                     headers[line.substring(0, colon).trim().lowercase(Locale.ROOT)] =
@@ -193,6 +237,24 @@ class HttpServer(
             val query = parseQuery(if (qIdx >= 0) rawTarget.substring(qIdx + 1) else null)
             val cookies = parseCookies(headers["cookie"])
             val lang = resolveLang(query, cookies, headers["accept-language"])
+
+            if (method == "POST") {
+                val origin = headers["origin"]
+                if (!origin.isNullOrBlank()) {
+                    val hostHeader = headers["host"]?.trim() ?: ""
+                    val originHostPort = try {
+                        val uri = java.net.URI(origin)
+                        val h = uri.host ?: ""
+                        if (uri.port != -1) h + ":" + uri.port else h
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    if (originHostPort.isEmpty() || !originHostPort.equals(hostHeader, ignoreCase = true)) {
+                        sendText(out, 403, "Forbidden", "Forbidden")
+                        return
+                    }
+                }
+            }
 
             if (method == "GET" && path.startsWith("/assets/")) {
                 serveAsset(out, path.removePrefix("/assets/"))
@@ -216,6 +278,16 @@ class HttpServer(
             }
             if (method == "POST" && path == "/login") {
                 handlePinLogin(ins, out, ip, headers, lang)
+                return
+            }
+            if (method == "POST" && path == "/logout") {
+                SecurityManager.removeSession(cookies["airshare_auth"])
+                sendJson(
+                    out,
+                    200,
+                    JSONObject().put("ok", true),
+                    mapOf("Set-Cookie" to "airshare_auth=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0")
+                )
                 return
             }
 
@@ -248,6 +320,9 @@ class HttpServer(
                 }
                 return
             }
+            unauthCount?.decrementAndGet()
+            unauthCount = null
+            sock.soTimeout = 60_000
 
             touchActivity()
             notifyClientIfNew(ip, headers["user-agent"] ?: "")
@@ -372,6 +447,8 @@ class HttpServer(
             }
         } catch (_: Exception) {
         } finally {
+            unauthCount?.decrementAndGet()
+            ipCount.decrementAndGet()
             try { sock.close() } catch (_: Exception) {}
         }
     }
@@ -947,7 +1024,8 @@ class HttpServer(
     }
 
     private fun serveAsset(out: OutputStream, rel: String) {
-        val clean = rel.replace("..", "").trimStart('/')
+        if (rel.contains("..") || rel.contains("\\") || rel.startsWith("/")) { sendText(out, 404, "Not Found", "Not Found"); return }
+        val clean = rel
         val ctype = when {
             clean.endsWith(".css") -> "text/css; charset=utf-8"
             clean.endsWith(".js") -> "application/javascript; charset=utf-8"
