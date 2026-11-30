@@ -15,6 +15,7 @@ data class DeviceSession(
     val pwd: String,
     @Volatile var trusted: Boolean,
     val createdMs: Long,
+    val deviceId: String = "",
 )
 
 data class AuthChallenge(
@@ -29,11 +30,14 @@ data class AuthChallenge(
     @Volatile var status: String = "pending", // pending, approved, denied, cancelled, expired
     @Volatile var trusted: Boolean = false,
     val createdMs: Long = System.currentTimeMillis(),
+    val deviceId: String = "",
 )
 
 data class FailureState(
     val count: Int,
     val blockedUntilMs: Long,
+    val lockLevel: Int = 0,
+    val lastFailMs: Long = 0L,
 )
 
 object SecurityManager {
@@ -41,6 +45,13 @@ object SecurityManager {
     const val RATE_LIMIT_BLOCK_MS = 300_000L
     const val SESSION_TTL_MS = 12 * 3600 * 1000L
     const val CHALLENGE_TTL_MS = 180_000L
+    val LOCK_DURATIONS_MS = longArrayOf(300_000L, 900_000L, 3_600_000L)
+    const val GLOBAL_PIN_MAX_FAILS = 20
+    const val GLOBAL_PIN_WINDOW_MS = 600_000L
+    const val GLOBAL_PIN_BLOCK_MS = 300_000L
+    const val AUTH_START_MIN_INTERVAL_MS = 10_000L
+    const val AUTH_START_MAX_PER_MIN = 5
+    const val MAX_PENDING_CHALLENGES = 3
 
     val SANDBOX_EXTS = setOf(".html", ".htm", ".svg", ".xhtml", ".js", ".mjs", ".xml")
     val IMAGE_EXTS = setOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif", ".heic")
@@ -56,6 +67,10 @@ object SecurityManager {
     private val disconnectedIps = HashSet<String>()
     private val notifiedIps = HashSet<String>()
     private val hashCache = ConcurrentHashMap<String, String>()
+    private val globalPinFails = ArrayDeque<Long>()
+    private var globalPinBlockedUntilMs = 0L
+    private val authStartHistory = HashMap<String, ArrayDeque<Long>>()
+    private val rejectionHistory = HashMap<String, ArrayDeque<Long>>()
 
     fun randomHex(bytes: Int): String {
         val arr = ByteArray(bytes)
@@ -134,6 +149,10 @@ object SecurityManager {
         challenges.clear()
         failures.clear()
         notifiedIps.clear()
+        globalPinFails.clear()
+        globalPinBlockedUntilMs = 0L
+        authStartHistory.clear()
+        rejectionHistory.clear()
     }
 
     fun resetRateLimits() = synchronized(lock) {
@@ -176,17 +195,34 @@ object SecurityManager {
             val sec = ((rec.blockedUntilMs - now) / 1000L).toInt() + 1
             return false to sec
         }
-        if (rec.blockedUntilMs > 0L) failures.remove(ip)
+            if (rec.lastFailMs > 0L && now - rec.lastFailMs > 86_400_000L) {
+            failures.remove(ip)
+            return@synchronized true to 0
+        }
+        if (rec.blockedUntilMs > 0L) {
+            failures[ip] = rec.copy(count = 0, blockedUntilMs = 0L)
+        }
         true to 0
     }
 
     fun registerAuthFailure(ip: String): Pair<Int, Boolean> = synchronized(lock) {
         val now = System.currentTimeMillis()
-        val prev = failures[ip]
+              val rawPrev = failures[ip]
+        val prev = if (rawPrev != null && rawPrev.lastFailMs > 0L && now - rawPrev.lastFailMs > 86_400_000L) null else rawPrev
+        val level = prev?.lockLevel ?: 0
         val baseCount = if (prev != null && (prev.blockedUntilMs == 0L || prev.blockedUntilMs > now)) prev.count else 0
         val nextCount = baseCount + 1
-        val blockedUntil = if (nextCount >= RATE_LIMIT_MAX_ATTEMPTS) now + RATE_LIMIT_BLOCK_MS else 0L
-        failures[ip] = FailureState(nextCount, blockedUntil)
+        val locked = nextCount >= RATE_LIMIT_MAX_ATTEMPTS
+        val blockedUntil = if (locked) now + LOCK_DURATIONS_MS[level.coerceAtMost(LOCK_DURATIONS_MS.lastIndex)] else 0L
+        val nextLevel = if (locked) level + 1 else level
+        failures[ip] = FailureState(nextCount, blockedUntil, nextLevel, now)
+        globalPinFails.addLast(now)
+        while (globalPinFails.isNotEmpty() && now - globalPinFails.first() > GLOBAL_PIN_WINDOW_MS) {
+            globalPinFails.removeFirst()
+        }
+        if (globalPinFails.size > GLOBAL_PIN_MAX_FAILS) {
+            globalPinBlockedUntilMs = now + GLOBAL_PIN_BLOCK_MS
+        }
         nextCount to (blockedUntil > now)
     }
 
@@ -194,7 +230,7 @@ object SecurityManager {
         failures.remove(ip)
     }
 
-    fun createSessionToken(ip: String, pwd: String, trusted: Boolean): String = synchronized(lock) {
+    fun createSessionToken(ip: String, pwd: String, trusted: Boolean, deviceId: String = ""): String = synchronized(lock) {
         val nonce = randomHex(16)
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(sessionSecret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
@@ -203,7 +239,7 @@ object SecurityManager {
         if (sessions.size >= 256) {
             sessions.keys.firstOrNull()?.let { sessions.remove(it) }
         }
-        sessions[tok] = DeviceSession(tok, ip, pwd, trusted, System.currentTimeMillis())
+        sessions[tok] = DeviceSession(tok, ip, pwd, trusted, System.currentTimeMillis(), deviceId)
         tok
     }
 
@@ -224,6 +260,7 @@ object SecurityManager {
         mode: String = "biometric",
         action: String = "login",
         targetFolderKey: String = "",
+        deviceId: String = "",
     ): AuthChallenge = synchronized(lock) {
         val pool = LinkedHashSet<String>()
         while (pool.size < 3) {
@@ -248,6 +285,7 @@ object SecurityManager {
             pairs = list,
             target = target,
             createdMs = now,
+            deviceId = deviceId,
         )
         challenges[ch.id] = ch
         ch
@@ -300,5 +338,70 @@ object SecurityManager {
         if (ch.ip != ip || ch.status != "approved") return null
         challenges.remove(cid)
         ch
+    }
+
+    fun checkGlobalPinLimit(): Pair<Boolean, Int> = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        if (globalPinBlockedUntilMs > now) {
+            val sec = ((globalPinBlockedUntilMs - now) / 1000L).toInt() + 1
+            return false to sec
+        }
+        if (globalPinBlockedUntilMs > 0L) {
+            globalPinBlockedUntilMs = 0L
+        }
+        true to 0
+    }
+
+    fun checkAuthStartLimit(ip: String): Pair<Boolean, Int> = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        challenges.entries.removeIf { (_, v) -> (now - v.createdMs) > CHALLENGE_TTL_MS }
+        val pendingCount = challenges.values.count { it.status == "pending" }
+        if (pendingCount >= MAX_PENDING_CHALLENGES) {
+            return false to 10
+        }
+        val history = authStartHistory.getOrPut(ip) { ArrayDeque() }
+        while (history.isNotEmpty() && now - history.first() > 60_000L) {
+            history.removeFirst()
+        }
+        val last = history.lastOrNull()
+        if (last != null && now - last < AUTH_START_MIN_INTERVAL_MS) {
+            val sec = ((AUTH_START_MIN_INTERVAL_MS - (now - last)) / 1000L).toInt() + 1
+            return false to sec
+        }
+        if (history.size >= AUTH_START_MAX_PER_MIN) {
+            val sec = ((60_000L - (now - history.first())) / 1000L).toInt() + 1
+            return false to sec
+        }
+        history.addLast(now)
+        true to 0
+    }
+
+    fun registerChallengeRejection(ip: String): Boolean = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        val history = rejectionHistory.getOrPut(ip) { ArrayDeque() }
+        while (history.isNotEmpty() && now - history.first() > 600_000L) {
+            history.removeFirst()
+        }
+        history.addLast(now)
+        if (history.size >= 3) {
+            history.clear()
+            val prev = failures[ip]
+            val level = prev?.lockLevel ?: 0
+            failures[ip] = FailureState(
+                count = RATE_LIMIT_MAX_ATTEMPTS,
+                blockedUntilMs = now + 600_000L,
+                lockLevel = level + 1,
+                lastFailMs = now,
+            )
+            return true
+        }
+        false
+    }
+
+    fun getDeviceIdsForIp(ip: String): Set<String> = synchronized(lock) {
+        sessions.values
+            .filter { it.ip == ip && it.deviceId.isNotBlank() }
+            .map { it.deviceId }
+            .toSet()
     }
 }
