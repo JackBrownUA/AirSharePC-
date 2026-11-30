@@ -22,7 +22,6 @@ data class StorageStats(
 
 class SettingsStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("airshare_prefs_v2", Context.MODE_PRIVATE)
-    private val rng = SecureRandom()
 
     companion object {
         val SUPPORTED_LANGUAGES = listOf(
@@ -39,7 +38,7 @@ class SettingsStore(private val context: Context) {
         private val WEAK_SEQ = "01234567890123456789 98765432109876543210"
         private val PRIMARY_PREFIXES = listOf("wlan", "swlan", "wifi", "eth", "en", "wl")
         private val SECONDARY_PREFIXES = listOf("ap", "softap", "rndis", "p2p")
-
+        private val rng = SecureRandom()
         fun isPrivateLanIp(ip: String?): Boolean {
             if (ip.isNullOrBlank()) return false
             val parts = ip.trim().split(".")
@@ -65,7 +64,6 @@ class SettingsStore(private val context: Context) {
         }
 
         fun sha256Hex(raw: String): String = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-    }
 
     fun isWeakPin(pin: String): Boolean {
         val v = pin.trim()
@@ -83,7 +81,8 @@ class SettingsStore(private val context: Context) {
         }
         return (10_000_000 + rng.nextInt(90_000_000)).toString()
     }
-
+    }
+    
     var password: String
         get() {
             val saved = prefs.getString("password", "") ?: ""
