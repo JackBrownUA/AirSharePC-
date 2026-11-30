@@ -242,7 +242,7 @@ if (btnHide) {
     badge.textContent = state.trusted ? t("web_trusted_badge") : t("web_guest_badge");
     document.getElementById("active-folder-label").textContent = "📁 " + folderTitleByKey(state.activeFolder);
 
-    document.getElementById("btn-access").style.display = state.trusted ? "inline-flex" : "none";
+    const accessBtn = document.getElementById("btn-access"); if (accessBtn) accessBtn.style.display = "none";
     document.getElementById("tab-trash").style.display = state.trusted ? "inline-block" : "none";
     document.getElementById("btn-hidden").style.display = (state.trusted && (state.tab === "files" || state.tab === "gallery")) ? "inline-flex" : "none";
     document.getElementById("btn-hidden").classList.toggle("active", state.showHidden);
@@ -1427,14 +1427,14 @@ if (hdz) {
       }
     });
 
-    document.getElementById("btn-access").addEventListener("click", openAccessModal);
+    document.getElementById("btn-access")?.addEventListener("click", openAccessModal);
     document.getElementById("access-close").addEventListener("click", () => {
       stopAccessPoll();
       document.getElementById("modal-access").classList.remove("open");
     });
     document.getElementById("access-btn-bio").addEventListener("click", () => startAccessAuth("biometric"));
     document.getElementById("access-btn-pairs").addEventListener("click", () => startAccessAuth("pairs"));
-    document.getElementById("access-pin-form").addEventListener("submit", async (e) => {
+    document.getElementById("access-pin-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!state.accessTargetKey) return;
       const pin = document.getElementById("access-pin-input").value.trim();
