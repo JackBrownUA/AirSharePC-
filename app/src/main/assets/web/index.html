@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <title>AirShare PC</title>
-  <link rel="stylesheet" href="/assets/style.css?v=210">
+  <link rel="stylesheet" href="/assets/style.css?v=211">
 </head>
 <body class="__INIT_THEME__">
   <canvas id="skyCanvas"></canvas>
@@ -169,6 +169,7 @@
   <!-- Original Full-Featured Ambient Cinema Player -->
   <div class="modal-backdrop" id="modal-cinema">
     <div class="modal-card cinema-card" id="cinema-card">
+      <canvas id="ambilightCanvas" class="ambilight-canvas"></canvas>
       <div class="cinema-head">
         <div id="cinema-title" class="cinema-title"></div>
         <div class="cinema-head-btns">
@@ -180,7 +181,6 @@
         </div>
       </div>
       <div class="cinema-stage">
-        <canvas id="ambilightCanvas" class="ambilight-canvas"></canvas>
         <button class="cinema-nav cinema-prev" id="cinema-prev" type="button" style="display:none;">&lsaquo;</button>
         <div id="cinema-body" class="cinema-body"></div>
         <button class="cinema-nav cinema-next" id="cinema-next" type="button" style="display:none;">&rsaquo;</button>
@@ -222,6 +222,6 @@
     window.__INIT_THEME__ = "__INIT_THEME__";
     window.__I18N__ = __INIT_I18N__;
   </script>
-  <script src="/assets/app.js?v=210"></script>
+  <script src="/assets/app.js?v=211"></script>
 </body>
 </html>
