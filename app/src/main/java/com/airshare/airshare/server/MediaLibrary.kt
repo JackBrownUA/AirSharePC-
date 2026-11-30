@@ -288,7 +288,7 @@ pruneThumbCacheIfNeeded(force = true)
                 val bytes = baos.toByteArray()
                 bmp.recycle(); bmp = null
                 if (bytes.isNotEmpty()) {
-                    try { cacheFile.writeBytes(bytes; pruneThumbCacheIfNeeded()) } catch (_: Exception) {}
+                    try { cacheFile.writeBytes(bytes); pruneThumbCacheIfNeeded() } catch (_: Exception) {}
                     return ThumbResult.Ok(bytes)
                 }
             }
