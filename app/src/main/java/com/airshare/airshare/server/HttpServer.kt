@@ -264,7 +264,7 @@ class HttpServer(
                     val offset = query["offset"]?.firstOrNull()?.toIntOrNull() ?: 0
                     val limit = query["limit"]?.firstOrNull()?.toIntOrNull() ?: 120
                     val showHid = session.trusted && store.showHidden
-                    sendJson(out, 200, mediaLibrary.getGalleryPage(album, offset, limit, showHid))
+                    sendJson(out, 200, mediaLibrary.getGalleryPage(album, offset, limit, showHid, session.trusted))
                 }
                 method == "GET" && path == "/api/recent" -> {
                     val storage = activeStorage()
@@ -316,7 +316,7 @@ class HttpServer(
                 method == "GET" && path == "/api/hash" -> {
                     val rel = (query["path"]?.firstOrNull() ?: "").replace("\u0000", "").trimStart('/')
                     val f = File(activeStorage(), rel)
-                    if (!SecurityManager.isWithinStorage(activeStorage(), f) || !f.isFile) {
+                    if (!f.isFile || !AccessPolicy.canRead(activeStorage(), f, store.hiddenItems.toSet(), session.trusted && store.showHidden, false, store.getRootStorageDir())) {
                         sendJson(out, 404, JSONObject().put("error", "Not found"))
                     } else {
                         val sha = SecurityManager.computeCachedSha256(f)
@@ -328,7 +328,7 @@ class HttpServer(
                     val f = File(activeStorage(), rel)
                     val asAttach = query["download"]?.firstOrNull() == "1"
                     val isThumb = query["thumb"]?.firstOrNull() == "1"
-                    streamFile(out, activeStorage(), f, headers, asAttach, isThumb, 0L, method == "HEAD")
+                    streamFile(out, activeStorage(), f, headers, asAttach, isThumb, 0L, method == "HEAD", showHidden = session.trusted && store.showHidden, mediaOnly = false)
                 }
                 (method == "GET" || method == "HEAD") && path.startsWith("/media/") -> {
                     val sub = path.removePrefix("/media/")
@@ -338,12 +338,13 @@ class HttpServer(
                         else -> sub to false
                     }
                     val rel = urlDecode(cleanSub).replace("\u0000", "").trimStart('/')
-                    val root = store.getRootStorageDir()
-                    val f = File(root, rel)
+                    val fullRoot = store.getRootStorageDir()
+                    val scopeRoot = if (session.trusted) fullRoot else File(fullRoot, "DCIM/Camera")
+                    val f = File(fullRoot, rel)
                     val asAttach = query["download"]?.firstOrNull() == "1"
                     val isThumb = pathThumb || query["thumb"]?.firstOrNull() == "1"
                     val mid = (query["mid"]?.firstOrNull() ?: query["id"]?.firstOrNull())?.toLongOrNull() ?: 0L
-                    streamFile(out, root, f, headers, asAttach, isThumb, mid, method == "HEAD")
+                    streamFile(out, scopeRoot, f, headers, asAttach, isThumb, mid, method == "HEAD", showHidden = session.trusted && store.showHidden, mediaOnly = true)
                 }
                 method == "GET" && path == "/zip" -> {
                     val rel = (query["dir"]?.firstOrNull() ?: query["path"]?.firstOrNull() ?: "").replace("\u0000", "").trimStart('/')
@@ -741,8 +742,10 @@ class HttpServer(
         isThumb: Boolean,
         mediaId: Long,
         headOnly: Boolean,
+        showHidden: Boolean = false,
+        mediaOnly: Boolean = false,
     ) {
-        if (!SecurityManager.isWithinStorage(root, file) || !file.isFile || FileOps.isInternalHidden(file.name)) {
+        if (!file.isFile || !AccessPolicy.canRead(root, file, store.hiddenItems.toSet(), showHidden, mediaOnly, store.getRootStorageDir())) {
             sendText(out, 404, "Not Found", "File not found")
             return
         }
