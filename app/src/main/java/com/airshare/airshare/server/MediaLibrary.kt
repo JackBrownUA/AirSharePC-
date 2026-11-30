@@ -115,7 +115,7 @@ class MediaLibrary(private val context: Context, private val store: SettingsStor
         album: String,
         offset: Int,
         limit: Int,
-        showHidden: Boolean,
+        showHidden: Boolean, trusted: Boolean = true,
     ): JSONObject {
         val all = queryAllMedia()
         val hiddenAlbums = store.hiddenAlbums.toSet()
@@ -123,12 +123,12 @@ class MediaLibrary(private val context: Context, private val store: SettingsStor
 
         val albumCounts = LinkedHashMap<String, Int>()
         val filtered = ArrayList<MediaItem>(all.size)
-
+        var visibleTotal = 0
         for (item in all) {
-            val parts = item.relPath.split("/")
-            if (!showHidden && parts.dropLast(1).any { it in hiddenFolders }) continue
+            if (!trusted && !item.relPath.startsWith("DCIM/Camera/", ignoreCase = true)) continue; if (AccessPolicy.isInternalPath(item.relPath)) continue
+            if (!showHidden && AccessPolicy.isHiddenPath(item.relPath, hiddenFolders)) continue
             albumCounts[item.album] = (albumCounts[item.album] ?: 0) + 1
-            if (!showHidden && item.album in hiddenAlbums) continue
+            if (!showHidden && item.album in hiddenAlbums) continue; visibleTotal++
             if (album.isNotEmpty() && album != "__all__" && item.album != album) continue
             filtered.add(item)
         }
@@ -178,7 +178,7 @@ class MediaLibrary(private val context: Context, private val store: SettingsStor
             .put("groups", groupsArr)
             .put("albums", albumsArr)
             .put("total", total)
-            .put("all_total", all.size)
+            .put("all_total", visibleTotal)
             .put("offset", safeOff)
             .put("has_more", (safeOff + safeLim) < total)
     }
