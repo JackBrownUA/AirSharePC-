@@ -681,11 +681,13 @@ class HttpServer(
             }
             "delete" -> {
                 val paths = jsonStringList("paths"); if (paths.any { AccessPolicy.isInternalPath(it) }) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val moved = FileOps.moveToTrash(storage, paths)
+                if (moved.isNotEmpty()) FileOps.notifyMediaScanner(context, moved.map { File(storage, it).absolutePath })
                 mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache()
                 sendJson(out, if (moved.isNotEmpty()) 200 else 400, JSONObject().put("ok", moved.isNotEmpty()).put("moved", JSONArray(moved)))
             }
             "restore" -> {
                 val restored = FileOps.restoreFromTrash(storage, jsonStringList("ids"))
+                if (restored.isNotEmpty()) FileOps.notifyMediaScanner(context, restored.map { File(storage, it).absolutePath })
                 mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache()
                 sendJson(out, if (restored.isNotEmpty()) 200 else 400, JSONObject().put("ok", restored.isNotEmpty()))
             }
