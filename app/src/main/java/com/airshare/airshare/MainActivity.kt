@@ -5,11 +5,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -107,6 +109,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         store = SettingsStore(this)
         AppState.setActiveFolder(store.activeFolderKey)
         requestRuntimePermissions()
@@ -136,8 +139,9 @@ class MainActivity : FragmentActivity() {
         } else {
             perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
-        if (perms.isNotEmpty()) {
-            permLauncher.launch(perms.toTypedArray())
+        val missing = perms.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) {
+            permLauncher.launch(missing.toTypedArray())
         }
     }
 
