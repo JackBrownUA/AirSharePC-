@@ -97,7 +97,7 @@ class AirShareForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         store = SettingsStore(applicationContext)
-        mediaLibrary = MediaLibrary(applicationContext)
+        mediaLibrary = MediaLibrary(applicationContext, store)
         ensureChannels()
     }
 
@@ -330,7 +330,7 @@ class AirShareForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notif = NotificationCompat.Builder(this, CH_ALERTS)
-            .setSmallIcon(R.drawable.ic_notif_airshare)
+            .setSmallIcon(R.drawable.ic_stat_airshare)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -356,10 +356,10 @@ class AirShareForegroundService : Service() {
 
     private fun buildForegroundNotification(): Notification {
         val lang = store.language
-        val folderName = store.getFolderLabel(store.activeFolderKey)
-        val title = AppI18n.tr(this, "notif_running_title", lang)
-        val url = AppState.serverUrl.value.ifBlank { "http://${store.getWifiIp() ?: "0.0.0.0"}:${store.port}" }
-        val text = AppI18n.tr(this, "notif_running_body", lang, "folder" to folderName, "url" to url)
+        val title = "AirShare PC - ${AppI18n.tr(this, "server_active", lang)}"
+        val stats = AppI18n.tr(this, "notif_stats_fmt", lang, "up" to AppState.sentCount.value, "down" to AppState.receivedCount.value)
+        val url = AppState.serverUrl.value
+        val bigText = if (url.isNotBlank()) "$stats\n$url" else stats
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -376,10 +376,10 @@ class AirShareForegroundService : Service() {
         )
 
         return NotificationCompat.Builder(this, CH_FG)
-            .setSmallIcon(R.drawable.ic_notif_airshare)
+            .setSmallIcon(R.drawable.ic_stat_airshare)
             .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentText(stats)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPi)
