@@ -217,7 +217,8 @@ class SettingsStore(private val context: Context) {
         return try {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i -> arr.optString(i)?.takeIf { it.isNotBlank() } }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+           AppLog.w("SettingsStore", "readStringList failed", e)
             default
         }
     }
@@ -266,7 +267,8 @@ class SettingsStore(private val context: Context) {
                 }
             }
             fallback
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+           AppLog.w("SettingsStore", "getWifiIp failed", e)
             null
         }
     }
@@ -275,7 +277,8 @@ class SettingsStore(private val context: Context) {
         try {
             val n = Settings.Global.getString(context.contentResolver, "device_name")
             if (!n.isNullOrBlank()) return n.trim()
-        } catch (_: Exception) {}
+        } catch (e: Exception) { AppLog.w("SettingsStore", "getDeviceName failed", e)
+        }
         val model = (Build.MODEL ?: "").trim()
         val mfg = (Build.MANUFACTURER ?: "").trim().replaceFirstChar { it.uppercaseChar() }
         return when {
@@ -297,7 +300,8 @@ class SettingsStore(private val context: Context) {
                 totalGb = total / gb,
                 percent = (used / total).toFloat().coerceIn(0f, 1f),
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+           AppLog.w("SettingsStore", "getStorageStats failed", e)
             StorageStats(0.0, 0.0, 0f)
         }
     }
