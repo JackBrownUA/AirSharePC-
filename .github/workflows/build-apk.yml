@@ -47,6 +47,8 @@ jobs:
         run: |
           node --check app/src/main/assets/web/app.js
           node --check app/src/main/assets/web/login.js
+          - name: Run Web SHA-256 tests
+          run: node scripts/test-sha256.js
           
       - name: Run Unit Tests
         run: gradle testDebugUnitTest --stacktrace
