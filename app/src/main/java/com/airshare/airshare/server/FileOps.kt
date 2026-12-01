@@ -322,13 +322,22 @@ object FileOps {
         walk(storage, "", 0)
         return result
     }
-    @Volatile private var recentCacheKey: String = ""; @Volatile private var recentCacheMs: Long = 0L; @Volatile private var recentCacheJson: String? = null; fun invalidateRecentCache() { recentCacheJson = null; recentCacheMs = 0L }
+    @Volatile private var recentCacheKey: String = ""; @Volatile private var recentCacheMs: Long = 0L; @Volatile private var recentCacheJson: String? = null; fun invalidateRecentCache() { recentCacheJson = null; recentCacheMs = 0L; invalidateSearchCache() }
+    private const val SEARCH_CACHE_MAX = 32
+    private const val SEARCH_CACHE_TTL_MS = 60_000L
+    private data class SearchCacheEntry(val json: String, val createdMs: Long)
+    private val searchCacheLock = Any()
+    private val searchCache = object : LinkedHashMap<String, SearchCacheEntry>(SEARCH_CACHE_MAX, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SearchCacheEntry>?): Boolean = size > SEARCH_CACHE_MAX
+    }
+    fun invalidateSearchCache() { synchronized(searchCacheLock) { searchCache.clear() } }
     fun scanRecentFiles(storage: File, hiddenItems: Set<String>, limit: Int = 100): JSONArray {
         val cacheKey = "${storage.absolutePath}|${hiddenItems.hashCode()}|$limit"; val now = System.currentTimeMillis(); val cached = recentCacheJson; if (cached != null && cacheKey == recentCacheKey && now - recentCacheMs < 15_000L) return JSONArray(cached); data class Entry(val name: String, val rel: String, val size: Long, val mtime: Long, val kind: String)
-        val list = mutableListOf<Entry>()
+        val heap = PriorityQueue<Entry>(limit.coerceAtLeast(1) + 1, compareBy<Entry> { it.mtime })
+        var visited = 0
         val skip = setOf(".thumbnails", ".trash", ".Trashes", TRASH_DIR_NAME, "Android")
         fun walk(dir: File, relPrefix: String, depth: Int) {
-            if (depth > 4 || list.size >= 1500) return
+            if (depth > 5 || visited >= 20_000) return
             val files = dir.listFiles() ?: return
             for (f in files) {
                 val n = f.name
@@ -345,14 +354,17 @@ object FileOps {
                         ext in SecurityManager.VIDEO_EXTS -> "video"
                         else -> "file"
                     }
-                    list.add(Entry(n, rel, f.length(), f.lastModified(), kind))
+                    visited++
+                    if (visited > 20_000) return
+                    val entry = Entry(n, rel, f.length(), f.lastModified(), kind)
+                    if (heap.size < limit) heap.offer(entry) else if (limit > 0 && entry.mtime > heap.peek().mtime) { heap.poll(); heap.offer(entry) }
                 }
             }
         }
         walk(storage, "", 0)
-        list.sortByDescending { it.mtime }
+        val sorted = heap.toList().sortedByDescending { it.mtime }
         val arr = JSONArray()
-        for (e in list.take(limit)) {
+        for (e in sorted) {
             arr.put(
                 JSONObject()
                     .put("name", e.name)
@@ -368,6 +380,9 @@ object FileOps {
         val tokens = query.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
         val arr = JSONArray()
         if (tokens.isEmpty()) return arr
+        val cacheKey = "${storage.absolutePath}|${tokens.joinToString(" ")}|$folderLabel|${hiddenSet.hashCode()}|$showHidden"
+        val cached = synchronized(searchCacheLock) { searchCache[cacheKey] }
+        if (cached != null && System.currentTimeMillis() - cached.createdMs < SEARCH_CACHE_TTL_MS) return JSONArray(cached.json)
         val skip = setOf(".thumbnails", ".trash", ".Trashes", TRASH_DIR_NAME)
         fun walk(dir: File, relPrefix: String, depth: Int) {
             if (depth > 8) return
@@ -402,6 +417,7 @@ object FileOps {
             }
         }
         walk(storage, "", 0)
+        synchronized(searchCacheLock) { searchCache[cacheKey] = SearchCacheEntry(arr.toString(), System.currentTimeMillis()) }
         return arr
     }
 }
