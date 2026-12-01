@@ -313,7 +313,6 @@ if (btnHide) {
     badge.textContent = state.trusted ? t("web_trusted_badge") : t("web_guest_badge");
     document.getElementById("active-folder-label").textContent = "📁 " + folderTitleByKey(state.activeFolder);
 
-    const accessBtn = document.getElementById("btn-access"); if (accessBtn) accessBtn.style.display = "none";
     document.getElementById("tab-trash").style.display = state.trusted ? "inline-block" : "none";
     document.getElementById("btn-hidden").style.display = (state.trusted && (state.tab === "files" || state.tab === "gallery")) ? "inline-flex" : "none";
     document.getElementById("btn-hidden").classList.toggle("active", state.showHidden);
@@ -902,94 +901,7 @@ if (btnHide) {
     }
   }
 
-  function stopAccessPoll() {
-    if (state.accessPoll) { clearInterval(state.accessPoll); state.accessPoll = null; }
-  }
-
-  function openAccessModal() {
-    stopAccessPoll();
-    state.accessTargetKey = null;
-    document.getElementById("access-title").textContent = t("web_access_title");
-    document.getElementById("access-sub").textContent = t("web_access_sub");
-    document.getElementById("access-close").textContent = t("close");
-    document.getElementById("access-btn-bio").textContent = "👆 " + t("auth_btn_bio");
-    document.getElementById("access-btn-pairs").textContent = "🔢 " + t("web_login_use_pairs");
-    document.getElementById("access-pin-summary").textContent = "🔑 " + t("web_access_pin_hint");
-    document.getElementById("access-confirm-area").style.display = "none";
-
-    const folders = [
-      { key: "downloads", title: t("folder_dl_title"), desc: t("folder_dl_desc") },
-      { key: "camera", title: t("folder_cam_title"), desc: t("folder_cam_desc") },
-      { key: "documents", title: t("folder_doc_title"), desc: t("folder_doc_desc") },
-      { key: "all", title: t("folder_all_title"), desc: t("folder_all_desc") }
-    ];
-    const grid = document.getElementById("access-grid");
-    grid.innerHTML = "";
-    for (const f of folders) {
-      const card = document.createElement("button");
-      card.type = "button";
-      card.className = "access-card" + (f.key === state.activeFolder ? " active" : "");
-      card.innerHTML = `<div class="access-card-title">${esc(f.title)}</div><div class="access-card-desc">${esc(f.desc)}</div>`;
-      card.addEventListener("click", () => {
-        state.accessTargetKey = f.key;
-        grid.querySelectorAll(".access-card").forEach(x => x.classList.remove("active"));
-        card.classList.add("active");
-        document.getElementById("access-confirm-area").style.display = "block";
-        startAccessAuth("biometric");
-      });
-      grid.appendChild(card);
-    }
-    document.getElementById("modal-access").classList.add("open");
-  }
-
-  async function startAccessAuth(mode) {
-    if (!state.accessTargetKey) return;
-    stopAccessPoll();
-    const stEl = document.getElementById("access-status");
-    const codeEl = document.getElementById("access-code");
-    codeEl.style.display = "none";
-    stEl.className = "status-box";
-    stEl.textContent = t("web_access_wait", { folder: folderTitleByKey(state.accessTargetKey) });
-
-    const r = await fetch("/auth/start", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode, action: "access_change", folder_key: state.accessTargetKey })
-    });
-    const d = await r.json();
-    if (!r.ok) {
-      stEl.className = "status-box error";
-      stEl.textContent = d.error || "Error";
-      return;
-    }
-    if (mode === "pairs" && d.target) {
-      codeEl.textContent = d.target;
-      codeEl.style.display = "block";
-    }
-    const cid = d.cid;
-    state.accessPoll = setInterval(async () => {
-      const sr = await fetch("/auth/status?cid=" + encodeURIComponent(cid));
-      const sd = await sr.json();
-      if (sd.status === "approved") {
-        stopAccessPoll();
-        const cr = await fetch("/auth/claim", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cid })
-        });
-        if (cr.ok) window.location.href = "/";
-      } else if (sd.status === "denied") {
-        stopAccessPoll();
-        stEl.className = "status-box error";
-        stEl.textContent = t("auth_deny");
-      } else if (sd.status === "cancelled" || sd.status === "expired") {
-        stopAccessPoll();
-        codeEl.style.display = "none";
-        stEl.textContent = t("web_cancelled_retry");
-      }
-    }, 950);
-  }
-
+ 
  let _ambilightEnabled = true;
 let _ambilightRaf = 0;
 let _cinemaMediaEl = null;
@@ -1262,7 +1174,6 @@ function initSkyCanvas() { const c = document.getElementById("skyCanvas"); if (!
 
  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
     ssetTxt("btn-logout", "🚪 " + (t("web_logout") || "Logout")); document.getElementById("btn-logout")?.addEventListener("click", async () => { try { await fetch("/logout", { method: "POST" }); } catch (_) {} window.location.href = "/"; });  
-    etTxt("btn-access", "🔐 " + t("web_access_btn"));
 setTxt("btn-wide", "⊞ " + t("web_view_toggle"));
 document.getElementById("btn-wide")?.classList.toggle("active", state.wideView);
 setTxt("lbl-parallax", "✨ " + t("web_parallax"));
@@ -1503,31 +1414,7 @@ if (hdz) {
       }
     });
 
-    document.getElementById("btn-access")?.addEventListener("click", openAccessModal);
-    document.getElementById("access-close").addEventListener("click", () => {
-      stopAccessPoll();
-      document.getElementById("modal-access").classList.remove("open");
-    });
-    document.getElementById("access-btn-bio").addEventListener("click", () => startAccessAuth("biometric"));
-    document.getElementById("access-btn-pairs").addEventListener("click", () => startAccessAuth("pairs"));
-    document.getElementById("access-pin-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!state.accessTargetKey) return;
-      const pin = document.getElementById("access-pin-input").value.trim();
-      const r = await fetch("/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin, action: "access_change", folder_key: state.accessTargetKey })
-      });
-      const d = await r.json();
-      if (r.ok && d.ok) window.location.href = "/";
-      else {
-        const stEl = document.getElementById("access-status");
-        stEl.className = "status-box error";
-        stEl.textContent = d.error || t("pin_hint");
-      }
-    });
-
+    
     document.getElementById("cinema-close").addEventListener("click", () => {
       stopCinemaMedia();
       document.getElementById("modal-cinema").classList.remove("open");
