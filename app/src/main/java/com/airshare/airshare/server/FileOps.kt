@@ -5,9 +5,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import android.content.Context
+import android.media.MediaScannerConnection
+import com.airshare.airshare.AppLog
+import java.util.PriorityQueue
 
 object FileOps {
     const val TRASH_DIR_NAME = ".airshare_trash"
+    private val trashLock = Any()
 
     fun isInternalHidden(name: String): Boolean =
         name == TRASH_DIR_NAME || name == ".nomedia" || SecurityManager.isTempPartFile(name)
@@ -20,8 +25,30 @@ object FileOps {
         if (!f.isFile) return JSONObject()
         return try {
             JSONObject(f.readText(Charsets.UTF_8))
-        } catch (_: Exception) {
-            JSONObject()
+        } catch (e: Exception) {
+            AppLog.w("FileOps", "Corrupt trash meta", e)
+            try {
+                val corrupt = File(trashRoot(storage), ".meta.json.corrupt.${System.currentTimeMillis()}")
+                if (!f.renameTo(corrupt)) {
+                    f.copyTo(corrupt, overwrite = true)
+                    f.delete()
+                }
+            } catch (ce: Exception) {
+                AppLog.w("FileOps", "Failed to backup corrupt trash meta", ce)
+            }
+            val fallback = JSONObject()
+            trashRoot(storage).listFiles()?.forEach { child ->
+                val cname = child.name
+                if (cname == ".nomedia" || cname.startsWith(".meta.json")) return@forEach
+                val entry = JSONObject()
+                    .put("id", cname)
+                    .put("name", cname)
+                    .put("orig_rel", cname)
+                    .put("is_dir", child.isDirectory)
+                    .put("deleted_at", child.lastModified())
+                fallback.put(cname, entry)
+            }
+            fallback
         }
     }
 
@@ -34,14 +61,22 @@ object FileOps {
         }
         val target = trashMetaFile(storage)
         val tmp = File(dir, ".meta.json.tmp")
-        tmp.writeText(meta.toString(2), Charsets.UTF_8)
-        tmp.renameTo(target)
+        try {
+            tmp.writeText(meta.toString(2), Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        } catch (e: Exception) {
+            AppLog.w("FileOps", "saveTrashMeta failed", e)
+        }
     }
 
     private fun cleanRel(raw: String): String =
         raw.replace("\u0000", "").replace("\\", "/").trimStart('/')
 
     fun moveToTrash(storage: File, relPaths: List<String>): List<String> {
+        return synchronized(trashLock) {
         val dir = trashRoot(storage)
         if (!dir.exists()) dir.mkdirs()
         val nomedia = File(dir, ".nomedia")
@@ -81,9 +116,11 @@ object FileOps {
         }
         if (moved.isNotEmpty()) saveTrashMeta(storage, meta)
         return moved
+        }
     }
 
     fun listTrashItems(storage: File): JSONArray {
+        return synchronized(trashLock) {
         val dir = trashRoot(storage)
         val arr = JSONArray()
         if (!dir.isDirectory) return arr
@@ -109,9 +146,11 @@ object FileOps {
             )
         }
         return arr
+        }
     }
 
     fun restoreFromTrash(storage: File, ids: List<String>): List<String> {
+        return synchronized(trashLock) {
         val dir = trashRoot(storage)
         val meta = loadTrashMeta(storage)
         val restored = mutableListOf<String>()
@@ -142,14 +181,17 @@ object FileOps {
             }
             if (ok) {
                 meta.remove(tid)
-                restored.add(origRel)
+                val actualRel = try { dest.relativeTo(storage).invariantSeparatorsPath } catch (_: Exception) { origRel }
+                restored.add(actualRel)
             }
         }
         saveTrashMeta(storage, meta)
         return restored
+        }
     }
 
     fun purgeFromTrash(storage: File, ids: List<String>): Int {
+        return synchronized(trashLock) {
         val dir = trashRoot(storage)
         val meta = loadTrashMeta(storage)
         var count = 0
@@ -163,9 +205,11 @@ object FileOps {
         }
         saveTrashMeta(storage, meta)
         return count
+        }
     }
 
     fun emptyTrash(storage: File): Int {
+        return synchronized(trashLock) {
         val dir = trashRoot(storage)
         if (!dir.isDirectory) return 0
         var count = 0
@@ -176,6 +220,16 @@ object FileOps {
         }
         saveTrashMeta(storage, JSONObject())
         return count
+        }
+    }
+
+    fun notifyMediaScanner(context: Context, paths: List<String>) {
+        if (paths.isEmpty()) return
+        try {
+            MediaScannerConnection.scanFile(context.applicationContext, paths.toTypedArray(), null, null)
+        } catch (e: Exception) {
+            AppLog.w("FileOps", "MediaScannerConnection.scanFile failed", e)
+        }
     }
 
     fun renameItem(storage: File, relPath: String, newName: String): Pair<Boolean, String> {
