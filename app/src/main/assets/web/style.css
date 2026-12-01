@@ -320,16 +320,6 @@ body.light .mini-pill.active, body.light .btn.active {
   border-color: rgba(252, 165, 165, 0.45) !important;
   color: #ffffff !important;
 }
-.btn-access {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(217, 119, 6, 0.18));
-  border-color: rgba(251, 191, 36, 0.45);
-  color: #fcd34d;
-}
-body.light .btn-access {
-  background: rgba(254, 243, 199, 0.92);
-  border-color: rgba(245, 158, 11, 0.45);
-  color: #b45309;
-}
 
 .header-drop-hint {
   margin-top: 12px;
