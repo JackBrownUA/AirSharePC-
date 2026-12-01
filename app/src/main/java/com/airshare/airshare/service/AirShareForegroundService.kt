@@ -8,12 +8,17 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.airshare.airshare.AppI18n
+import com.airshare.airshare.AppLog
 import com.airshare.airshare.AppState
 import com.airshare.airshare.MainActivity
 import com.airshare.airshare.R
@@ -30,9 +35,12 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AirShareForegroundService : Service() {
+
     companion object {
+        private const val TAG = "AirShareService"
         const val ACTION_START = "com.airshare.airshare.START"
         const val ACTION_STOP = "com.airshare.airshare.STOP"
         const val ACTION_REFRESH_NOTIF = "com.airshare.airshare.REFRESH"
@@ -42,6 +50,10 @@ class AirShareForegroundService : Service() {
         private const val NOTIF_FG_ID = 1001
         private const val NOTIF_AUTH_ID = 2001
         private const val NOTIF_LOCKOUT_ID = 2002
+
+        private const val WATCHER_INTERVAL_MS = 3_000L
+        private const val CLEANUP_EVERY_TICKS = 20
+        private const val MAX_MISSING_WIFI_TICKS = 3
 
         fun start(context: Context) {
             val intent = Intent(context, AirShareForegroundService::class.java).setAction(ACTION_START)
@@ -56,49 +68,79 @@ class AirShareForegroundService : Service() {
             val intent = Intent(context, AirShareForegroundService::class.java).setAction(ACTION_STOP)
             context.startService(intent)
         }
+
+        fun refreshNotification(context: Context) {
+            if (!AppState.serverRunning.value) return
+            val intent = Intent(context, AirShareForegroundService::class.java).setAction(ACTION_REFRESH_NOTIF)
+            context.startService(intent)
+        }
     }
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lifecycleLock = Any()
+    private val isStopping = AtomicBoolean(false)
+
+    private var httpServer: HttpServer? = null
+    private var autoOffJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+
+    @Volatile
+    private var boundIp: String? = null
+    private var lanNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
+    private var activeLanNetwork: Network? = null
 
     private lateinit var store: SettingsStore
     private lateinit var mediaLibrary: MediaLibrary
-    private var httpServer: HttpServer? = null
-    private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var autoOffJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
         store = SettingsStore(applicationContext)
-        mediaLibrary = MediaLibrary(applicationContext, store)
+        mediaLibrary = MediaLibrary(applicationContext)
         ensureChannels()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        if (intent == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        when (intent.action) {
             ACTION_STOP -> {
                 stopServerAndSelf()
                 return START_NOT_STICKY
             }
             ACTION_REFRESH_NOTIF -> {
-                if (AppState.serverRunning.value) updateForegroundNotification()
-                return START_STICKY
+                if (AppState.serverRunning.value) {
+                    updateForegroundNotification()
+                }
+                return START_NOT_STICKY
             }
-            else -> startServer()
+            ACTION_START -> {
+                promoteToForeground()
+                startServer()
+                return START_NOT_STICKY
+            }
+            else -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
-        return START_STICKY
     }
 
-    private fun startServer() {
-        val ip = store.getWifiIp()
-        if (ip == null) {
-                AppState.setServerRunning(false)
-                AppState.showToast(AppI18n.tr(this, "no_wifi_title", store.language), "error")
-                stopServerAndSelf()
-                return
+    private fun promoteToForeground() {
+        ensureChannels()
+        val notif = buildForegroundNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_FG_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIF_FG_ID, notif)
         }
-        acquireLocks()
-        val port = store.port
-        val srv = HttpServer(
+    }
+
+    private fun createHttpServer(): HttpServer {
+        return HttpServer(
             context = applicationContext,
             store = store,
             mediaLibrary = mediaLibrary,
@@ -107,39 +149,154 @@ class AirShareForegroundService : Service() {
             onFolderChanged = { updateForegroundNotification() },
             onTransferCompleted = { updateForegroundNotification() },
         )
-        val ok = srv.start(ip, port)
-        if (!ok) {
-            AppState.setServerRunning(false)
-            AppState.showToast("Failed to start server on port $port", "error")
-            stopServerAndSelf()
-            return
+    }
+
+    private fun startServer() {
+        synchronized(lifecycleLock) {
+            isStopping.set(false)
+            val ip = store.getWifiIp()
+            if (ip == null) {
+                AppState.showToast(AppI18n.tr(this, "no_wifi_title", store.language), "error")
+                stopServerAndSelf()
+                return
+            }
+            if (httpServer != null && boundIp == ip) {
+                updateForegroundNotification()
+                return
+            }
+            httpServer?.stop()
+            httpServer = null
+
+            registerLanNetworkCallback()
+            acquireLocks()
+
+            val port = store.port
+            val srv = createHttpServer()
+            val ok = srv.start(ip, port)
+            if (!ok) {
+                AppState.showToast("Failed to start server on port $port", "error")
+                stopServerAndSelf()
+                return
+            }
+
+            httpServer = srv
+            boundIp = ip
+            AppState.setActiveFolder(store.activeFolderKey)
+            AppState.setServerRunning(true, "http://$ip:$port")
+            updateForegroundNotification()
+            startAutoOffWatcher()
         }
-        httpServer = srv
-        val url = "http://${ip ?: "127.0.0.1"}:$port"
-        AppState.setActiveFolder(store.activeFolderKey)
-        AppState.setServerRunning(true, url)
-        val notif = buildForegroundNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_FG_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIF_FG_ID, notif)
+    }
+
+    private fun rebindServer(newIp: String) {
+        synchronized(lifecycleLock) {
+            httpServer?.stop()
+            httpServer = null
+
+            val port = store.port
+            val srv = createHttpServer()
+            val ok = srv.start(newIp, port)
+            if (!ok) {
+                AppState.showToast("Failed to start server on port $port", "error")
+                stopServerAndSelf()
+                return
+            }
+
+            httpServer = srv
+            boundIp = newIp
+            AppState.setServerRunning(true, "http://$newIp:$port")
+            updateForegroundNotification()
         }
-        startAutoOffWatcher()
+    }
+
+    private fun registerLanNetworkCallback() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        if (lanNetworkCallback != null) return
+
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                activeLanNetwork = network
+                try {
+                    cm.bindProcessToNetwork(network)
+                } catch (e: Exception) {
+                    AppLog.w(TAG, "bindProcessToNetwork failed", e)
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (activeLanNetwork == network) {
+                    activeLanNetwork = null
+                    try {
+                        cm.bindProcessToNetwork(null)
+                    } catch (e: Exception) {
+                        AppLog.w(TAG, "bindProcessToNetwork(null) failed", e)
+                    }
+                }
+            }
+        }
+
+        try {
+            cm.registerNetworkCallback(request, cb)
+            lanNetworkCallback = cb
+        } catch (e: Exception) {
+            AppLog.w(TAG, "registerNetworkCallback failed", e)
+        }
+    }
+
+    private fun unregisterLanNetworkCallback() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val cb = lanNetworkCallback
+        lanNetworkCallback = null
+        activeLanNetwork = null
+        if (cb != null) {
+            try {
+                cm.unregisterNetworkCallback(cb)
+            } catch (e: Exception) {
+                AppLog.w(TAG, "unregisterNetworkCallback failed", e)
+            }
+        }
+        try {
+            cm.bindProcessToNetwork(null)
+        } catch (e: Exception) {
+            AppLog.w(TAG, "bindProcessToNetwork(null) on cleanup failed", e)
+        }
     }
 
     private fun startAutoOffWatcher() {
         autoOffJob?.cancel()
         autoOffJob = serviceScope.launch {
-            while (isActive && AppState.serverRunning.value) {
-                delay(3_000L)
-                if (store.getWifiIp() == null) {
+            var ticks = 0
+            var missingWifiTicks = 0
+            while (isActive) {
+                delay(WATCHER_INTERVAL_MS)
+                ticks++
+                if (ticks % CLEANUP_EVERY_TICKS == 0) {
+                    SecurityManager.cleanupExpired()
+                }
+                val currentIp = store.getWifiIp()
+                if (currentIp == null) {
+                    missingWifiTicks++
+                    if (missingWifiTicks >= MAX_MISSING_WIFI_TICKS) {
                         AppState.showToast(AppI18n.tr(this@AirShareForegroundService, "no_wifi", store.language), "error")
                         stopServerAndSelf()
                         break
+                    }
+                } else {
+                    missingWifiTicks = 0
+                    val prevIp = boundIp
+                    if (prevIp != null && currentIp != prevIp) {
+                        rebindServer(currentIp)
+                    }
                 }
-                val mins = store.autoOffMinutes
+                val autoOffMinutes = store.autoOffMinutes
                 val srv = httpServer
-                if (mins > 0 && srv != null && srv.getIdleSeconds() >= mins * 60L) {
+                if (autoOffMinutes > 0 && srv != null && srv.getIdleSeconds() >= autoOffMinutes * 60L) {
                     stopServerAndSelf()
                     break
                 }
@@ -151,10 +308,8 @@ class AirShareForegroundService : Service() {
         AppState.setPendingChallenge(ch)
         if (!AppState.isActivityInForeground) {
             val lang = store.language
-            val titleKey = if (ch.action == "access_change") "notif_access_title" else "notif_auth_title"
-            val bodyKey = if (ch.action == "access_change") "notif_access_body" else "notif_auth_body"
-            val title = AppI18n.tr(this, titleKey, lang)
-            val body = AppI18n.tr(this, bodyKey, lang, "ip" to ch.ip, "folder" to ch.targetFolderKey)
+            val title = AppI18n.tr(this, "notif_auth_title", lang)
+            val body = AppI18n.tr(this, "notif_auth_body", lang, "ip" to ch.ip, "folder" to ch.targetFolderKey)
             sendAlertNotification(NOTIF_AUTH_ID, title, body)
         }
     }
@@ -162,23 +317,20 @@ class AirShareForegroundService : Service() {
     private fun sendLockoutNotification(ip: String, attempts: Int) {
         val lang = store.language
         val title = AppI18n.tr(this, "notif_lockout_title", lang)
-        val body = AppI18n.tr(this, "notif_lockout_body", lang, "attempts" to attempts, "ip" to ip)
+        val body = AppI18n.tr(this, "notif_lockout_body", lang, "ip" to ip, "attempts" to attempts.toString())
         sendAlertNotification(NOTIF_LOCKOUT_ID, title, body)
     }
 
     private fun sendAlertNotification(id: Int, title: String, body: String) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pi = PendingIntent.getActivity(
-            this,
-            id,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            this, id, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notif = NotificationCompat.Builder(this, CH_ALERTS)
-            .setSmallIcon(R.drawable.ic_stat_airshare)
+            .setSmallIcon(R.drawable.ic_notif_airshare)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -186,56 +338,57 @@ class AirShareForegroundService : Service() {
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(id, notif)
     }
 
     private fun ensureChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val fgCh = NotificationChannel(CH_FG, "AirShare PC Server", NotificationManager.IMPORTANCE_LOW).apply {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val fg = NotificationChannel(CH_FG, "AirShare Server", NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false)
             }
-            val alertCh = NotificationChannel(CH_ALERTS, "AirShare PC Security Alerts", NotificationManager.IMPORTANCE_HIGH)
-            nm.createNotificationChannel(fgCh)
-            nm.createNotificationChannel(alertCh)
+            val alerts = NotificationChannel(CH_ALERTS, "AirShare Security Alerts", NotificationManager.IMPORTANCE_HIGH)
+            nm.createNotificationChannel(fg)
+            nm.createNotificationChannel(alerts)
         }
     }
 
     private fun buildForegroundNotification(): Notification {
         val lang = store.language
-        val title = "AirShare PC — ${AppI18n.tr(this, "server_active", lang)}"
-        val stats = AppI18n.tr(
-            this,
-            "notif_stats_fmt",
-            lang,
-            "up" to AppState.sentCount.value,
-            "down" to AppState.receivedCount.value,
-        )
-        val url = AppState.serverUrl.value
-        val bigText = if (url.isNotBlank()) "$stats\n$url" else stats
+        val folderName = store.getFolderLabel(store.activeFolderKey)
+        val title = AppI18n.tr(this, "notif_running_title", lang)
+        val url = AppState.serverUrl.value.ifBlank { "http://${store.getWifiIp() ?: "0.0.0.0"}:${store.port}" }
+        val text = AppI18n.tr(this, "notif_running_body", lang, "folder" to folderName, "url" to url)
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val openPi = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val openPi = PendingIntent.getActivity(
+            this, 0, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         val stopIntent = Intent(this, AirShareForegroundService::class.java).setAction(ACTION_STOP)
-        val stopPi = PendingIntent.getService(this, 1, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stopPi = PendingIntent.getService(
+            this, 1, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         return NotificationCompat.Builder(this, CH_FG)
-            .setSmallIcon(R.drawable.ic_stat_airshare)
+            .setSmallIcon(R.drawable.ic_notif_airshare)
             .setContentTitle(title)
-            .setContentText(stats)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPi)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, AppI18n.tr(this, "disconnect", lang), stopPi)
+            .addAction(0, AppI18n.tr(this, "notif_stop", lang), stopPi)
             .build()
     }
 
     private fun updateForegroundNotification() {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(NOTIF_FG_ID, buildForegroundNotification())
     }
 
@@ -261,33 +414,65 @@ class AirShareForegroundService : Service() {
                     acquire()
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            AppLog.w(TAG, "acquireLocks failed", e)
+        }
     }
 
     private fun releaseLocks() {
-        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
-        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (e: Exception) {
+            AppLog.w(TAG, "wakeLock release failed", e)
+        } finally {
+            wakeLock = null
+        }
+        try {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (e: Exception) {
+            AppLog.w(TAG, "wifiLock release failed", e)
+        } finally {
+            wifiLock = null
+        }
     }
 
     private fun stopServerAndSelf() {
-        autoOffJob?.cancel()
-        httpServer?.stop()
-        httpServer = null
-        SecurityManager.resetAll()
-        AppState.setServerRunning(false)
-        releaseLocks()
-        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+        if (!isStopping.compareAndSet(false, true)) return
+        cleanupServerResources()
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (e: Exception) {
+            AppLog.w(TAG, "stopForeground failed", e)
+        }
         stopSelf()
+    }
+
+    private fun cleanupServerResources() {
+        synchronized(lifecycleLock) {
+            autoOffJob?.cancel()
+            autoOffJob = null
+            httpServer?.stop()
+            httpServer = null
+            boundIp = null
+            unregisterLanNetworkCallback()
+            SecurityManager.resetAll()
+            AppState.setServerRunning(false)
+            releaseLocks()
+        }
     }
 
     override fun onTimeout(startId: Int) {
         stopServerAndSelf()
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopServerAndSelf()
+    }
+
     override fun onDestroy() {
-        autoOffJob?.cancel()
-        httpServer?.stop()
-        releaseLocks()
+        if (isStopping.compareAndSet(false, true)) {
+            cleanupServerResources()
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
