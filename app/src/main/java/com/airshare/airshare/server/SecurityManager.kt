@@ -52,6 +52,8 @@ object SecurityManager {
     const val AUTH_START_MIN_INTERVAL_MS = 10_000L
     const val AUTH_START_MAX_PER_MIN = 5
     const val MAX_PENDING_CHALLENGES = 3
+    private val DEV_ID_RE = Regex("^[0-9a-f]{32}$")
+    fun isValidDeviceId(id: String?): Boolean = !id.isNullOrBlank() && DEV_ID_RE.matches(id)
 
     val SANDBOX_EXTS = setOf(".html", ".htm", ".svg", ".xhtml", ".js", ".mjs", ".xml")
     val IMAGE_EXTS = setOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif", ".heic")
@@ -243,6 +245,7 @@ object SecurityManager {
         }
         if (globalPinFails.size > GLOBAL_PIN_MAX_FAILS) {
             globalPinBlockedUntilMs = now + GLOBAL_PIN_BLOCK_MS
+            globalPinFails.clear()
         }
         nextCount to (blockedUntil > now)
     }
@@ -276,6 +279,7 @@ object SecurityManager {
     }
 
     fun removeSession(token: String?) = synchronized(lock) { if (!token.isNullOrBlank()) sessions.remove(token) }
+    fun removeSessionsForIp(ip: String) = synchronized(lock) { sessions.entries.removeIf { it.value.ip == ip } }
 
     fun cleanupExpired() = synchronized(lock) { val now = System.currentTimeMillis(); sessions.entries.removeIf { now - it.value.createdMs > SESSION_TTL_MS }; challenges.entries.removeIf { now - it.value.createdMs > CHALLENGE_TTL_MS } }
 
