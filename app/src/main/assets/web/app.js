@@ -1173,7 +1173,15 @@ function initSkyCanvas() { const c = document.getElementById("skyCanvas"); if (!
     document.body.classList.toggle("wide-view", state.wideView); history.replaceState({ tab: "files", dir: "" }, "", window.location.pathname + window.location.search);
 
  const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    ssetTxt("btn-logout", "🚪 " + (t("web_logout") || "Logout")); document.getElementById("btn-logout")?.addEventListener("click", async () => { try { await fetch("/logout", { method: "POST" }); } catch (_) {} window.location.href = "/"; });  
+    setTxt("btn-logout", "🚪 " + (t("web_logout") || "Logout"));
+    document.getElementById("btn-logout")?.addEventListener("click", async () => { 
+      try  {
+        await fetch("/logout", { method: "POST" });  
+    } catch (err) { 
+        console.warn("logout failed", err); 
+      }
+      window.location.href = "/";
+      });  
 setTxt("btn-wide", "⊞ " + t("web_view_toggle"));
 document.getElementById("btn-wide")?.classList.toggle("active", state.wideView);
 setTxt("lbl-parallax", "✨ " + t("web_parallax"));
