@@ -160,7 +160,7 @@ class MainActivity : FragmentActivity() {
 
     private fun canUseBiometrics(): Boolean {
         val bm = BiometricManager.from(this)
-        val auth = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
+        val auth = BiometricManager.Authenticators.BIOMETRIC_STRONG
         return bm.canAuthenticate(auth) == BiometricManager.BIOMETRIC_SUCCESS
     }
 
@@ -204,7 +204,7 @@ class MainActivity : FragmentActivity() {
             .setSubtitle(AppI18n.tr(this, "bio_prompt_sub", lang, "ip" to challenge.ip))
             .setNegativeButtonText(AppI18n.tr(this, "cancel", lang))
             .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
+                BiometricManager.Authenticators.BIOMETRIC_STRONG
             )
             .build()
 
@@ -643,14 +643,9 @@ class MainActivity : FragmentActivity() {
                         if (!ok && status == "mismatch") SecurityManager.registerAuthFailure(ch.ip)
                         AppState.bumpDevices()
                     },
-                    onDirectApprove = { trusted ->
-                        SecurityManager.resolveChallenge(cid = ch.id, approve = true, trusted = trusted, biometricOk = true)
-                        AppState.setPendingChallenge(null)
-                        AppState.bumpDevices()
-                    },
                     onDeny = {
                         SecurityManager.resolveChallenge(cid = ch.id, approve = false)
-                        SecurityManager.registerChallengeRejection(ch.ip)
+                        if (ch.action == "role_select") SecurityManager.removeSessionsForIp(ch.ip) else SecurityManager.registerChallengeRejection(ch.ip)
                         AppState.setPendingChallenge(null)
                     },
                     onCancel = {
