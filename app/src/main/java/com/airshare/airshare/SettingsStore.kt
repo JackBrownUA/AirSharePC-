@@ -175,19 +175,19 @@ class SettingsStore(private val context: Context) {
 
     fun isDeviceTrusted(deviceId: String?): Boolean {
         val clean = deviceId?.trim().orEmpty()
-        if (clean.length < 16) return false
+        if (!com.airshare.airshare.server.SecurityManager.isValidDeviceId(clean)) return false
         return sha256Hex(clean) in trustedDevices
     }
 
     fun trustDevice(deviceId: String?) {
         val clean = deviceId?.trim().orEmpty()
-        if (clean.length < 16) return
+        if (!com.airshare.airshare.server.SecurityManager.isValidDeviceId(clean)) return
         trustedDevices = trustedDevices + sha256Hex(clean)
     }
 
     fun revokeDevice(deviceId: String?) {
         val clean = deviceId?.trim().orEmpty()
-        if (clean.isEmpty()) return
+        if (!com.airshare.airshare.server.SecurityManager.isValidDeviceId(clean)) return
         trustedDevices = trustedDevices - sha256Hex(clean)
     }
 
