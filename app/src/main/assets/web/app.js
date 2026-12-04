@@ -617,7 +617,7 @@ if (btnHide) {
       for (const item of group.items) {
         const card = document.createElement("div");
         card.className = "media-card" + (state.selected.has(item.rel_path) ? " selected" : "");
-        const thumbUrl = `/media/thumb/${encPath(item.rel_path)}?id=${encodeURIComponent(item.id)}`;
+        const thumbUrl = `/media/thumb/${encPath(item.rel_path)}`;
         const rawUrl = `/media/raw/${encPath(item.rel_path)}`;
         card.innerHTML = `<img loading="lazy" draggable="false" src="${thumbUrl}" alt="${esc(item.name)}">
           ${(item.kind === "vid" || item.kind === "video") ? '<div class="video-badge">▶</div>' : ""}
@@ -1466,7 +1466,7 @@ if (hdz) {
         const d = await r.json();
         const reqId = d.cid || d.request_id || d.id;
         if (!reqId) return;
-        toast(t("web_bio_waiting") || "Waiting for host approval...");
+       if (d.mode === "pairs" && d.target)  toast((t("web_wait_phone") || "Confirm on phone") + " • " + d.target); else toast(t("web_bio_waiting") || "Waiting for host approval...");
         const poll = setInterval(async () => {
           try {
             const sr = await fetch("/auth/status?cid=" + encodeURIComponent(reqId));
