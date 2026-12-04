@@ -40,6 +40,7 @@ class MediaLibrary(private val context: Context, private val store: SettingsStor
     private val cacheLock = Any()
     private var cachedAtMs = 0L
     private var cachedItems: List<MediaItem> = emptyList()
+    @Volatile private var idByPath: Map<String, Long> = emptyMap()
     private val thumbDir = File(context.cacheDir, "airshare_thumbs").apply { mkdirs() }
     private val thumbSemaphore = Semaphore(3)
 private val queryLock = Any()
@@ -139,6 +140,12 @@ pruneThumbCacheIfNeeded(force = true)
         scanUri(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image")
         scanUri(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video")
         result.sortByDescending { it.dateModifiedSec }
+        val map = HashMap<String, Long>(result.size * 2)
+        for (item in result) {
+            val cp = try { File(item.absPath).canonicalPath } catch (_: Exception) { item.absPath }
+            map[cp] = item.id
+        }
+        idByPath = map
 
         synchronized(cacheLock) {
             cachedItems = result
@@ -148,11 +155,18 @@ pruneThumbCacheIfNeeded(force = true)
         }
     }
 
+    fun findMediaId(file: File): Long {
+        val p = try { file.canonicalPath } catch (_: Exception) { return 0L }
+        if (idByPath.isEmpty()) queryAllMedia()
+        return idByPath[p] ?: 0L
+    }
+
     fun getGalleryPage(
         album: String,
         offset: Int,
         limit: Int,
         showHidden: Boolean, trusted: Boolean = true,
+        scopeRoot: File? = null,
     ): JSONObject {
         val all = queryAllMedia()
         val hiddenAlbums = store.hiddenAlbums.toSet()
@@ -161,8 +175,17 @@ pruneThumbCacheIfNeeded(force = true)
         val albumCounts = LinkedHashMap<String, Int>()
         val filtered = ArrayList<MediaItem>(all.size)
         var visibleTotal = 0
+        val scopePath = if (!trusted && scopeRoot != null) try { scopeRoot.canonicalPath } catch (_: Exception) { scopeRoot.absolutePath } else null
         for (item in all) {
-            if (!trusted && !item.relPath.startsWith("DCIM/Camera/", ignoreCase = true)) continue; if (AccessPolicy.isInternalPath(item.relPath)) continue
+                   if (!trusted) {
+                if (scopePath != null) {
+                    val itemPath = try { File(item.absPath).canonicalPath } catch (_: Exception) { item.absPath }
+                    if (!itemPath.startsWith(scopePath + File.separator)) continue
+                } else if (!item.relPath.startsWith("DCIM/Camera/", ignoreCase = true)) {
+                    continue
+                }
+            }
+            if (AccessPolicy.isInternalPath(item.relPath)) continue
             if (!showHidden && AccessPolicy.isHiddenPath(item.relPath, hiddenFolders)) continue
             albumCounts[item.album] = (albumCounts[item.album] ?: 0) + 1
             if (!showHidden && item.album in hiddenAlbums) continue; visibleTotal++
