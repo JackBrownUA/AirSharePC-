@@ -30,7 +30,7 @@ const win = { innerWidth: 1200, innerHeight: 800, location: { href: "/", pathnam
 const fetchStub = (u) => { fetched.push(String(u)); return Promise.resolve({ ok: true, status: 200, json: async () => ({ items: [] }), headers: { get() { return null; } } }); };
 const store = { getItem() { return null; }, setItem() {} };
 const sandbox = { document, window: win, localStorage: store, sessionStorage: store, history: { replaceState() {}, pushState() {} },
-  console, setTimeout: () => 0, clearTimeout: () {}, setInterval: () => 0, clearInterval: () => 0, requestAnimationFrame: () => 0,
+  console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => 0, requestAnimationFrame: () => 0,
   fetch: fetchStub, navigator: { userAgent: "smoke", language: "en" }, location: win.location, getComputedStyle: () => ({}),
   matchMedia: win.matchMedia, AbortController, URL, URLSearchParams, Uint8Array, Uint32Array, Math, JSON, Date, Promise, Map, Set, Error,
   XMLHttpRequest: function () {}, Image: function () {}, performance: { now: () => 0 }, Intl };
