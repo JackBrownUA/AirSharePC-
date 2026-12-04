@@ -153,8 +153,9 @@
         setStatus(data.error || "Error", true);
         return;
       }
-      activeCid = data.cid;
-      if (mode === "pairs" && data.target) {
+      activeCid = data.cid; 
+      const effectiveMode = data.mode || mode;
+      if (effectiveMode === "pairs" && data.target) {
         codeEl.textContent = data.target;
         codeEl.style.display = "block";
         setStatus(t("web_pairs_waiting", { code: data.target }), false);
