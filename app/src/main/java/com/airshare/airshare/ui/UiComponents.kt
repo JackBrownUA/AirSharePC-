@@ -726,7 +726,6 @@ fun AuthChallengeModal(
     canUseBiometrics: Boolean,
     onBiometricClick: (trusted: Boolean) -> Unit,
     onPairClick: (pair: String, trusted: Boolean) -> Unit,
-    onDirectApprove: (trusted: Boolean) -> Unit = {},
     onDeny: () -> Unit,
     onCancel: () -> Unit,
 ) {
