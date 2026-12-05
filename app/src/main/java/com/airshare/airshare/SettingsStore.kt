@@ -313,4 +313,29 @@ class SettingsStore(private val context: Context) {
             true
         }
     }
+
+private fun migrateToRootRelative() {
+if (prefs.getInt("paths_schema", 1) >= 2) return
+try {
+val active = resolveFolder(activeFolderKey)
+val prefix = com.airshare.airshare.server.AccessPolicy.relativePath(getRootStorageDir(), active).orEmpty()
+if (prefix.isNotEmpty()) {
+hiddenItems = hiddenItems.map { item ->
+val clean = item.trim('/')
+if ('/' in clean && !clean.startsWith("$prefix/")) "$prefix/$clean" else clean
+}
+favorites = favorites.map { item ->
+val clean = item.trim('/')
+if (clean in DEFAULT_FAVORITES || clean.startsWith("$prefix/")) clean else "$prefix/$clean"
+}
+}
+prefs.edit().putInt("paths_schema", 2).apply()
+} catch (e: Exception) {
+AppLog.w("SettingsStore", "migrateToRootRelative failed", e)
+}
+}
+
+init {
+migrateToRootRelative()
+}
 }
