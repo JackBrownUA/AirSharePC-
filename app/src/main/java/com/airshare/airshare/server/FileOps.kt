@@ -331,8 +331,8 @@ object FileOps {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SearchCacheEntry>?): Boolean = size > SEARCH_CACHE_MAX
     }
     fun invalidateSearchCache() { synchronized(searchCacheLock) { searchCache.clear() } }
-    fun scanRecentFiles(storage: File, hiddenItems: Set<String>, limit: Int = 100): JSONArray {
-        val cacheKey = "${storage.absolutePath}|${hiddenItems.hashCode()}|$limit"; val now = System.currentTimeMillis(); val cached = recentCacheJson; if (cached != null && cacheKey == recentCacheKey && now - recentCacheMs < 15_000L) return JSONArray(cached); data class Entry(val name: String, val rel: String, val size: Long, val mtime: Long, val kind: String)
+    fun scanRecentFiles(storage: File, hiddenItems: Set<String>, limit: Int = 100, rootPrefix: String = ""): JSONArray {
+        val cacheKey = "${storage.absolutePath}|${hiddenItems.hashCode()}|$limit"|$rootPrefix; val now = System.currentTimeMillis(); val cached = recentCacheJson; if (cached != null && cacheKey == recentCacheKey && now - recentCacheMs < 15_000L) return JSONArray(cached); data class Entry(val name: String, val rel: String, val size: Long, val mtime: Long, val kind: String)
         val heap = PriorityQueue<Entry>(limit.coerceAtLeast(1) + 1, compareBy<Entry> { it.mtime })
         var visited = 0
         val skip = setOf(".thumbnails", ".trash", ".Trashes", TRASH_DIR_NAME, "Android")
@@ -343,7 +343,8 @@ object FileOps {
                 val n = f.name
                 if (n.startsWith(".") || isInternalHidden(n) || n in skip) continue
                 val rel = if (relPrefix.isEmpty()) n else "$relPrefix/$n"
-                if (n in hiddenItems || rel in hiddenItems) continue
+                val fullRel = if (rootPrefix.isEmpty()) rel else "$rootPrefix/$rel"
+                if (AccessPolicy.isInternalPath(fullRel) || AccessPolicy.isHiddenPath(fullRel, hiddenItems)) continue
                 if (f.isDirectory) {
                     walk(f, rel, depth + 1)
                 } else if (f.isFile) {
@@ -376,23 +377,27 @@ object FileOps {
         recentCacheKey = cacheKey; recentCacheJson = arr.toString(); recentCacheMs = System.currentTimeMillis(); return arr
     }
 
-    fun searchStorage(storage: File, query: String, folderLabel: String, hiddenSet: Set<String> = emptySet(), showHidden: Boolean = false): JSONArray {
+    fun searchStorage(storage: File, query: String, folderLabel: String, hiddenSet: Set<String> = emptySet(), showHidden: Boolean = false, rootPrefix: String = ""): JSONArray {
         val tokens = query.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
         val arr = JSONArray()
         if (tokens.isEmpty()) return arr
-        val cacheKey = "${storage.absolutePath}|${tokens.joinToString(" ")}|$folderLabel|${hiddenSet.hashCode()}|$showHidden"
+        val cacheKey = "${storage.absolutePath}|${tokens.joinToString(" ")}|$folderLabel|${hiddenSet.hashCode()}|$showHidden|$rootPrefix"
         val cached = synchronized(searchCacheLock) { searchCache[cacheKey] }
         if (cached != null && System.currentTimeMillis() - cached.createdMs < SEARCH_CACHE_TTL_MS) return JSONArray(cached.json)
         val skip = setOf(".thumbnails", ".trash", ".Trashes", TRASH_DIR_NAME)
+      val deadlineNs = System.nanoTime() + 3_000_000_000L
         fun walk(dir: File, relPrefix: String, depth: Int) {
+           if (arr.length() >= 5000 || System.nanoTime() > deadlineNs) return
             if (depth > 8) return
             val files = dir.listFiles() ?: return
             for (f in files) {
-                  val n = f.name
+              if (arr.length() >= 5000 || System.nanoTime() > deadlineNs) return
+                val n = f.name
                 if (isInternalHidden(n) || n in skip) continue
                 val rel = if (relPrefix.isEmpty()) n else "$relPrefix/$n"
-                if (relPrefix == "Android" && (n == "data" || n == "obb")) continue
-                if (!showHidden && (n in hiddenSet || rel in hiddenSet)) continue
+                val fullRel = if (rootPrefix.isEmpty()) rel else "$rootPrefix/$rel"
+                if (AccessPolicy.isInternalPath(fullRel)) continue
+                if (!showHidden && (n.startsWith(".") || AccessPolicy.isHiddenPath(fullRel, hiddenSet))) continue
                 val low = n.lowercase(Locale.ROOT)
                 if (tokens.all { low.contains(it) }) {
                     val isDir = f.isDirectory
