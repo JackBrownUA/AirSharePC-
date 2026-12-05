@@ -332,7 +332,7 @@ object FileOps {
     }
     fun invalidateSearchCache() { synchronized(searchCacheLock) { searchCache.clear() } }
     fun scanRecentFiles(storage: File, hiddenItems: Set<String>, limit: Int = 100, rootPrefix: String = ""): JSONArray {
-        val cacheKey = "${storage.absolutePath}|${hiddenItems.hashCode()}|$limit"|$rootPrefix; val now = System.currentTimeMillis(); val cached = recentCacheJson; if (cached != null && cacheKey == recentCacheKey && now - recentCacheMs < 15_000L) return JSONArray(cached); data class Entry(val name: String, val rel: String, val size: Long, val mtime: Long, val kind: String)
+        val cacheKey = "${storage.absolutePath}|${hiddenItems.hashCode()}|$limit|$rootPrefix"; val now = System.currentTimeMillis(); val cached = recentCacheJson; if (cached != null && cacheKey == recentCacheKey && now - recentCacheMs < 15_000L) return JSONArray(cached); data class Entry(val name: String, val rel: String, val size: Long, val mtime: Long, val kind: String)
         val heap = PriorityQueue<Entry>(limit.coerceAtLeast(1) + 1, compareBy<Entry> { it.mtime })
         var visited = 0
         val skip = setOf(".thumbnails", ".trash", ".Trashes", TRASH_DIR_NAME, "Android")
