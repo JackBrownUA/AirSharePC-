@@ -228,5 +228,16 @@
   "web_uploading": "Hochladen",
   "web_view_toggle": "Ansicht",
   "web_wide_view": "2 Spalten",
-  "wifi_online": "WLAN Aktiv"
+  "wifi_online": "WLAN Aktiv",
+  "notif_stop": "Beenden",
+  "server_start_failed": "Server konnte auf Port {port} nicht gestartet werden",
+  "server_stopped_timeout": "Der Server wurde vom System gestoppt (Zeitlimit). Tippe auf Verbinden zum Neustart.",
+  "pin_weak_error": "PIN zu schwach. Mindestens 6 Ziffern, keine Wiederholungen oder Folgen.",
+  "pin_regenerate": "Neu generieren",
+  "pin_copy": "Kopieren",
+  "pin_changed_all_disconnected": "PIN geändert. Alle Geräte wurden abgemeldet.",
+  "status_port_pin": "Port {port} • PIN {pin}",
+  "web_hashing": "Prüfe… {pct}%",
+  "web_upload_partial": "Hochgeladen: {ok}, fehlgeschlagen: {failed}",
+  "web_zip_too_big": "Archiv ist größer als 4 GB. Bitte Dateien einzeln herunterladen."
 }
