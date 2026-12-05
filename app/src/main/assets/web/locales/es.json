@@ -228,5 +228,16 @@
   "web_uploading": "Subiendo",
   "web_view_toggle": "Vista",
   "web_wide_view": "2 columnas",
-  "wifi_online": "Wi-Fi Activo"
+  "wifi_online": "Wi-Fi Activo",
+  "notif_stop": "Detener",
+  "server_start_failed": "No se pudo iniciar el servidor en el puerto {port}",
+  "server_stopped_timeout": "El sistema detuvo el servidor (límite de tiempo). Pulsa Conectar para iniciar de nuevo.",
+  "pin_weak_error": "PIN demasiado débil. Usa al menos 6 dígitos sin repeticiones ni secuencias.",
+  "pin_regenerate": "Generar nuevo",
+  "pin_copy": "Copiar",
+  "pin_changed_all_disconnected": "PIN cambiado. Todos los dispositivos fueron desconectados.",
+  "status_port_pin": "Puerto {port} • PIN {pin}",
+  "web_hashing": "Verificando… {pct}%",
+  "web_upload_partial": "Subidos: {ok}, con error: {failed}",
+  "web_zip_too_big": "El archivo supera los 4 GB. Descarga los archivos por separado."
 }
