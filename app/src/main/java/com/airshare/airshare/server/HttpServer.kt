@@ -59,7 +59,7 @@ private class PayloadTooLarge : java.io.IOException()
 private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.incrementAndGet(); touchActivity(); return try { block() } finally { activeTransfers.decrementAndGet(); touchActivity() } }
 
     companion object {
-        private const val MAX_UPLOAD_BYTES = 4L * 1024L * 1024L * 1024L
+        private const val MAX_UPLOAD_BYTES = 64L * 1024 * 1024 * 1024
         private const val STREAM_BUF = 256 * 1024
         private const val ITEMS_PER_PAGE = 300
     }
@@ -784,6 +784,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         }
         val storage = activeStorage()
         val relDir = (query["dir"]?.firstOrNull() ?: "").replace("\u0000", "").trim('/')
+        if (AccessPolicy.isInternalPath(relDir)) { sendText(out, 403, "Forbidden", "Forbidden target directory"); return }
         var targetDir = if (relDir.isEmpty()) storage else File(storage, relDir)
         if (!SecurityManager.isWithinStorage(storage, targetDir) || !targetDir.isDirectory) {
             sendText(out, 403, "Forbidden", "Forbidden target directory")
@@ -803,6 +804,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             sendText(out, 413, "Payload Too Large", "File too large")
             return
         }
+        if (targetDir.usableSpace < length + 64L * 1024 * 1024) { sendText(out, 507, "Insufficient Storage", "Not enough free space"); return }
         val expectedSha = (headers["x-content-sha256"] ?: headers["x-airshare-sha256"])?.trim()?.lowercase(Locale.ROOT) ?: ""
         if (expectedSha.isNotEmpty() && !SecurityManager.isValidSha256Hex(expectedSha)) {
             sendText(out, 400, "Bad Request", "Invalid X-Content-SHA256")
@@ -849,6 +851,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 tmpFile.copyTo(dest, overwrite = true)
                 tmpFile.delete()
             }
+            FileOps.notifyMediaScanner(context, listOf(dest.absolutePath))
             mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache()
             val lbl = AppI18n.tr(context, "uploaded", store.language)
             AppState.recordTransfer("${dest.name} ($lbl • ${SettingsStore.formatSize(received)})", "upload")
@@ -876,22 +879,24 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             sendText(out, 404, "Not Found", "File not found")
             return
         }
-        if (isThumb && !asAttachment && !headOnly) {
-            val jpeg = mediaLibrary.getOrCreateThumbnail(file, mediaId)
-            if (jpeg != null) {
-                val isWebp = jpeg.size >= 4 && jpeg[0] == 'R'.code.toByte() && jpeg[1] == 'I'.code.toByte(); writeHeaders(
-                    out,
-                    200,
-                    "OK",
-                    if (isWebp) "image/webp" else "image/jpeg",
-                    jpeg.size.toLong(),
-                    mapOf("Cache-Control" to "private, max-age=3600"),
-                )
-                out.write(jpeg)
+      if (isThumb) {
+         when (val res = mediaLibrary.getOrCreateThumbnailResult(file, mediaId)) {
+             is ThumbResult.Ok -> {
+                writeHeaders(out, 200, "OK", "image/webp", res.bytes.size.toLong(), mapOf("Cache-Control" to "private, max-age=3600"))
+                if (!headOnly) out.write(res.bytes)
                 out.flush()
-                return
-            }
-        }
+             }
+             ThumbResult.Busy -> {
+                 writeHeaders(out, 503, "Service Unavailable", "text/plain; charset=utf-8", 0L, mapOf("Retry-After" to "1", "Cache-Control" to "no-store"))
+                 out.flush()
+             }
+             ThumbResult.NotFound -> {
+                 writeHeaders(out, 404, "Not Found", "text/plain; charset=utf-8", 0L, mapOf("Cache-Control" to "no-store"))
+                 out.flush()
+             }
+         }
+         return
+      }
 
         val size = file.length()
         val ext = file.extension.lowercase(Locale.ROOT)
@@ -970,7 +975,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             }
         }
         out.flush()
-        if (!isThumb && size > 0L && start == 0L && (forceAttach || left == 0L)) {
+        if (forceAttach && start == 0L && left == 0L) {
             val lbl = AppI18n.tr(context, "downloaded", store.language)
             AppState.recordTransfer("${file.name} ($lbl • ${SettingsStore.formatSize(size)})", "download")
             onTransferCompleted()
