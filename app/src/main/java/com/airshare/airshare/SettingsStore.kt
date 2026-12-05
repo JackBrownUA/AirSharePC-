@@ -159,11 +159,11 @@ class SettingsStore(private val context: Context) {
 
     var favorites: List<String>
         get() = readStringList("favorites", DEFAULT_FAVORITES)
-        set(value) = writeStringList("favorites", value.distinct().take(50))
+        set(value) = writeStringList("favorites", value.distinct().takeLast(50))
 
     var hiddenItems: List<String>
         get() = readStringList("hidden_items", DEFAULT_HIDDEN_ITEMS)
-        set(value) = writeStringList("hidden_items", value.distinct().take(100))
+        set(value) = writeStringList("hidden_items", value.distinct().takeLast(100))
 
     var hiddenAlbums: List<String>
         get() = readStringList("hidden_albums", emptyList())
@@ -171,7 +171,7 @@ class SettingsStore(private val context: Context) {
 
     var trustedDevices: Set<String>
         get() = readStringList("trusted_devices_sha", emptyList()).toSet()
-        set(value) = writeStringList("trusted_devices_sha", value.toList().distinct().take(64))
+        set(value) = writeStringList("trusted_devices_sha", value.toList().distinct().takeLast(64))
 
     fun isDeviceTrusted(deviceId: String?): Boolean {
         val clean = deviceId?.trim().orEmpty()
