@@ -228,5 +228,16 @@
   "web_uploading": "Завантаження",
   "web_view_toggle": "Вигляд",
   "web_wide_view": "2 колонки",
-  "wifi_online": "Wi-Fi Онлайн"
+  "wifi_online": "Wi-Fi Онлайн",
+  "notif_stop": "Зупинити",
+  "server_start_failed": "Не вдалося запустити сервер на порту {port}",
+  "server_stopped_timeout": "Система зупинила сервер (ліміт часу). Натисніть «Підключити», щоб запустити знову.",
+  "pin_weak_error": "PIN занадто простий. Щонайменше 6 цифр, без повторів і послідовностей.",
+  "pin_regenerate": "Згенерувати новий",
+  "pin_copy": "Копіювати",
+  "pin_changed_all_disconnected": "PIN змінено. Усі пристрої відключено.",
+  "status_port_pin": "Порт {port} • PIN {pin}",
+  "web_hashing": "Перевірка… {pct}%",
+  "web_upload_partial": "Завантажено: {ok}, з помилкою: {failed}",
+  "web_zip_too_big": "Архів більший за 4 ГБ. Завантажте файли окремо."
 }
