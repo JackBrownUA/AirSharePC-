@@ -58,9 +58,16 @@ pruneThumbCacheIfNeeded(force = true)
         if (!force && thumbWriteCount.incrementAndGet() % 100 != 0) return
         try {
             val files = thumbDir.listFiles()?.filter { it.isFile } ?: return
-            var total = files.sumOf { it.length() }
+            val now = System.currentTimeMillis()
+            val remaining = ArrayList<File>(files.size)
+            var total = 0L
+            for (f in files) {
+                if (f.name.endsWith(".tmp") && now - f.lastModified() > 3_600_000L && f.delete()) continue
+                remaining.add(f)
+                total += f.length()
+            }
             if (total <= MAX_THUMB_CACHE_BYTES) return
-            for (f in files.sortedBy { it.lastModified() }) {
+            for (f in remaining.sortedBy { it.lastModified() }) {
                 if (total <= MAX_THUMB_CACHE_BYTES) break
                 val len = f.length()
                 if (f.delete()) total -= len
@@ -310,8 +317,18 @@ pruneThumbCacheIfNeeded(force = true)
                 bmp.compress(fmt, 76, baos)
                 val bytes = baos.toByteArray()
                 bmp.recycle(); bmp = null
-                if (bytes.isNotEmpty()) {
-                    try { cacheFile.writeBytes(bytes); pruneThumbCacheIfNeeded() } catch (_: Exception) {}
+                if (bytes.isNotEmpty( {)
+                        val tmp = File(thumbDir, "$key.${Thread.currentThread().id}.tmp")
+                        try {
+                            tmp.writeBytes(bytes)
+                            if (!tmp.renameTo(cacheFile)) {
+                                tmp.delete()
+                            }
+                        } catch (e: Exception) {
+                            AppLog.w("MediaLibrary", "thumb cache write failed", e)
+                            tmp.delete()
+                        }
+                        pruneThumbCacheIfNeeded()
                     return ThumbResult.Ok(bytes)
                 }
             }
