@@ -801,34 +801,65 @@ if (btnHide) {
     const statusTxt = document.getElementById("upload-status-text");
     const fill = document.getElementById("upload-fill");
     prog.style.display = "block";
+    let ok = 0;
+    let failed = 0;
 
-    for (let i = 0; i < fileList.length; i++) {
-      const f = fileList[i];
-      statusTxt.textContent = `${f.name} (${i + 1}/${fileList.length})...`;
-      fill.style.width = "10%";
-      const sha = await sha256File(f, (pct) => {
-        fill.style.width = Math.max(2, Math.round(pct * 20)) + "%";
-        statusTxt.textContent = `${f.name} (${i + 1}/${fileList.length}) • SHA-256 ${Math.round(pct * 100)}%`;
-      });
+    try {
+      for (let i = 0; i < fileList.length; i++) {
+        const f = fileList[i];
+        try {
+          statusTxt.textContent = `${f.name} (${i + 1}/${fileList.length})...`;
+          fill.style.width = "2%";
+          const sha = await sha256File(f, (pct) => {
+            const p = Math.round(pct * 100);
+            fill.style.width = Math.max(2, Math.round(pct * 20)) + "%";
+            const lbl = t("web_hashing", { pct: p });
+            const hashText = lbl && lbl !== "web_hashing" ? lbl : `SHA-256 ${p}%`;
+            statusTxt.textContent = `${f.name} (${i + 1}/${fileList.length}) • ${hashText}`;
+          });
 
-      await new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open("POST", `/upload?dir=${encodeURIComponent(state.relDir)}&name=${encodeURIComponent(f.name)}`);
-        if (sha) xhr.setRequestHeader("X-AirShare-SHA256", sha);
-        xhr.upload.onprogress = (ev) => {
-          if (ev.lengthComputable) {
-            fill.style.width = (20 + Math.round((ev.loaded / ev.total) * 80)) + "%";
+          statusTxt.textContent = `${f.name} (${i + 1}/${fileList.length})`;
+          const verified = await new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", `/upload?dir=${encodeURIComponent(state.relDir)}&name=${encodeURIComponent(f.name)}`);
+            if (sha) xhr.setRequestHeader("X-AirShare-SHA256", sha);
+            xhr.upload.onprogress = (ev) => {
+              if (ev.lengthComputable && ev.total > 0) {
+                fill.style.width = (20 + Math.round((ev.loaded / ev.total) * 80)) + "%";
+              }
+            };
+            xhr.onload = () => {
+              if (xhr.status >= 200 && xhr.status < 300) {
+                resolve(xhr.getResponseHeader("X-Verified-SHA256") || "");
+              } else {
+                reject(new Error(xhr.responseText || ("HTTP " + xhr.status)));
+              }
+            };
+            xhr.onerror = () => reject(new Error("Upload failed"));
+            xhr.send(f);
+          });
+
+          if (verified && sha && verified.toLowerCase() !== sha.toLowerCase()) {
+            throw new Error("SHA-256 mismatch: " + f.name);
           }
-        };
-        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(xhr.responseText)));
-        xhr.onerror = () => reject(new Error("Upload failed"));
-        xhr.send(f);
-      }).catch((err) => toast(err.message || "Upload error"));
+          ok++;
+        } catch (err) {
+          failed++;
+          console.warn("upload failed", f && f.name, err);
+          toast(`${f.name}: ${(err && err.message) || t("web_upload_err") || "Upload error"}`);
+        }
+      }
+    } finally {
+      prog.style.display = "none";
+      fill.style.width = "0%";
     }
 
-    prog.style.display = "none";
-    fill.style.width = "0%";
-    toast(t("uploaded", { file: fileList.length + " file(s)" }));
+    if (failed > 0) {
+      const partial = t("web_upload_partial", { ok, failed });
+      toast(partial && partial !== "web_upload_partial" ? partial : `Uploaded: ${ok}, failed: ${failed}`);
+    } else if (ok > 0) {
+      toast(t("uploaded", { file: ok + " file(s)" }));
+    }
     loadFiles();
   }
 
