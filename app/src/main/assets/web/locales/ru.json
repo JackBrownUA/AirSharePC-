@@ -228,5 +228,16 @@
   "web_uploading": "Загрузка",
   "web_view_toggle": "Вид",
   "web_wide_view": "2 колонки",
-  "wifi_online": "Wi-Fi Онлайн"
+  "wifi_online": "Wi-Fi Онлайн",
+  "notif_stop": "Остановить",
+  "server_start_failed": "Не удалось запустить сервер на порту {port}",
+  "server_stopped_timeout": "Система остановила сервер (лимит времени). Нажмите «Подключить», чтобы запустить снова.",
+  "pin_weak_error": "PIN слишком простой. Минимум 6 цифр, без повторов и последовательностей.",
+  "pin_regenerate": "Сгенерировать новый",
+  "pin_copy": "Копировать",
+  "pin_changed_all_disconnected": "PIN изменён. Все устройства отключены.",
+  "status_port_pin": "Порт {port} • PIN {pin}",
+  "web_hashing": "Проверка… {pct}%",
+  "web_upload_partial": "Загружено: {ok}, с ошибкой: {failed}",
+  "web_zip_too_big": "Архив больше 4 ГБ. Скачайте файлы по отдельности."
 }
