@@ -155,6 +155,7 @@ object FileOps {
         val meta = loadTrashMeta(storage)
         val restored = mutableListOf<String>()
         for (rawId in ids) {
+                try {
             val tid = File(rawId.replace("\u0000", "")).name
             val entry = meta.optJSONObject(tid) ?: continue
             val src = File(dir, tid)
@@ -184,6 +185,9 @@ object FileOps {
                 val actualRel = try { dest.relativeTo(storage).invariantSeparatorsPath } catch (_: Exception) { origRel }
                 restored.add(actualRel)
             }
+                } catch (e: Exception) {
+                    AppLog.w("FileOps", "restore item failed", e)
+                }
         }
         saveTrashMeta(storage, meta)
         return restored
@@ -244,49 +248,51 @@ object FileOps {
         }
         val dest = File(src.parentFile ?: storage, cleanNew)
         if (!SecurityManager.isWithinStorage(storage, dest)) return false to "Forbidden"
-        if (dest.exists()) return false to "Already exists"
+        if (dest.exists() && dest.canonicalPath != src.canonicalPath) return false to "Already exists"
         return if (src.renameTo(dest)) true to cleanNew else false to "Rename failed"
     }
 
-    fun moveOrCopyItems(
-        storage: File,
-        relPaths: List<String>,
-        destRelDir: String,
-        copyMode: Boolean,
-    ): Pair<Boolean, List<String>> {
+    data class MoveCopyResult(val done: List<Pair<String, String>>, val failed: List<Pair<String, String>>)
+
+    fun moveOrCopyItems(storage: File, relPaths: List<String>, destRelDir: String, copyMode: Boolean): MoveCopyResult {
         val cleanDest = cleanRel(destRelDir)
         val destDir = if (cleanDest.isEmpty()) storage else File(storage, cleanDest)
         if (!SecurityManager.isWithinStorage(storage, destDir) || !destDir.isDirectory) {
-            return false to emptyList()
+            return MoveCopyResult(emptyList(), relPaths.map { it to "Invalid destination" })
         }
-        val done = mutableListOf<String>()
+        val done = mutableListOf<Pair<String, String>>()
+        val failed = mutableListOf<Pair<String, String>>()
         for (raw in relPaths) {
             val rel = cleanRel(raw)
             if (rel.isEmpty()) continue
             val src = File(storage, rel)
-            if (!SecurityManager.isWithinStorage(storage, src) || src.canonicalPath == storage.canonicalPath || !src.exists()) continue
-            if (src.isDirectory && (destDir.canonicalPath == src.canonicalPath || destDir.canonicalPath.startsWith(src.canonicalPath + File.separator))) {
+            if (!SecurityManager.isWithinStorage(storage, src) || src.canonicalPath == storage.canonicalPath || !src.exists()) {
+                failed += rel to "Not found"
                 continue
             }
-            val target = SecurityManager.reserveUniqueFile(destDir, src.name)
-            target.delete()
-            val ok = try {
-                if (copyMode) {
-                    src.copyRecursively(target, overwrite = true)
-                    true
-                } else {
-                    src.renameTo(target) || run {
-                        src.copyRecursively(target, overwrite = true)
-                        src.deleteRecursively()
-                        true
-                    }
-                }
-            } catch (_: Exception) {
-                false
+            if (src.isDirectory && (destDir.canonicalPath == src.canonicalPath || destDir.canonicalPath.startsWith(src.canonicalPath + File.separator))) {
+                failed += rel to "Into itself"
+                continue
             }
-            if (ok) done.add(rel)
+            var target: File? = null
+            try {
+                target = SecurityManager.reserveUniqueFile(destDir, src.name)
+                target.delete()
+                if (copyMode) {
+                    if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
+                } else if (!src.renameTo(target)) {
+                    if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
+                    if (!src.deleteRecursively()) throw java.io.IOException("source not removed")
+                }
+                val newRel = if (cleanDest.isEmpty()) target.name else "$cleanDest/${target.name}"
+                done += rel to newRel
+            } catch (e: Exception) {
+                AppLog.w("FileOps", "move/copy failed", e)
+                try { target?.deleteRecursively() } catch (_: Exception) {}
+                failed += rel to (e.message ?: e.javaClass.simpleName)
+            }
         }
-        return done.isNotEmpty() to done
+        return MoveCopyResult(done, failed)
     }
 
     fun createFolder(storage: File, relParent: String, folderName: String): Pair<Boolean, String> {
