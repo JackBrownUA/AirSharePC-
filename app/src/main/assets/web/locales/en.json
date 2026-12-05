@@ -228,5 +228,16 @@
   "web_uploading": "Uploading",
   "web_view_toggle": "View",
   "web_wide_view": "2 Columns",
-  "wifi_online": "Wi-Fi Online"
+  "wifi_online": "Wi-Fi Online",
+  "notif_stop": "Stop",
+  "server_start_failed": "Failed to start server on port {port}",
+  "server_stopped_timeout": "Server was stopped by the system (time limit). Tap Connect to start again.",
+"pin_weak_error": "PIN is too simple. Use 6+ digits, no repeats or sequences.",
+"pin_regenerate": "Generate new",
+"pin_copy": "Copy",
+"pin_changed_all_disconnected": "PIN changed. All devices were signed out.",
+"status_port_pin": "Port {port} • PIN {pin}",
+"web_hashing": "Verifying… {pct}%",
+"web_upload_partial": "Uploaded: {ok}, failed: {failed}",
+"web_zip_too_big": "Archive is larger than 4 GB. Download files separately."
 }
