@@ -56,6 +56,19 @@ class HttpServer(
     private val openSockets: MutableSet<Socket> = java.util.Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
     private class HeaderTooLarge : java.io.IOException()
 private class PayloadTooLarge : java.io.IOException()
+
+    private class ClientGoneException(cause: java.io.IOException) : java.io.IOException(cause)
+
+    private class GuardedOutputStream(private val inner: OutputStream) : OutputStream() {
+        @Volatile var clientGone = false
+        private fun <T> guard(block: () -> T): T {
+            try { return block() } catch (e: java.io.IOException) { clientGone = true; throw ClientGoneException(e) }
+        }
+        override fun write(b: Int) = guard { inner.write(b) }
+        override fun write(b: ByteArray, off: Int, len: Int) = guard { inner.write(b, off, len) }
+        override fun flush() = guard { inner.flush() }
+        override fun close() { try { inner.flush() } catch (_: java.io.IOException) { clientGone = true } }
+    }
 private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.incrementAndGet(); touchActivity(); return try { block() } finally { activeTransfers.decrementAndGet(); touchActivity() } }
 
     companion object {
@@ -1031,51 +1044,56 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
     }
 
     private fun streamZipEntries(out: OutputStream, zipName: String, entries: List<Pair<File, String>>) {
-        val sb = StringBuilder()
-        sb.append("HTTP/1.1 200 OK\r\n")
-        sb.append("Content-Type: application/zip\r\n")
-        sb.append("Content-Disposition: ").append(SecurityManager.makeContentDisposition(zipName)).append("\r\n")
-        sb.append("X-Content-Type-Options: nosniff\r\n")
-        sb.append("Connection: close\r\n\r\n")
-        out.write(sb.toString().toByteArray(Charsets.UTF_8))
+        val total = entries.sumOf { it.first.length() }
+        if (total >= 0xFFFF_FFFFL) {
+            sendJson(out, 413, JSONObject().put("error", "Archive is larger than 4 GB. Download files separately."))
+            return
+        }
+        val head = StringBuilder()
+            .append("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\n")
+            .append("Content-Disposition: ").append(SecurityManager.makeContentDisposition(zipName)).append("\r\n")
+            .append("X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n")
+        out.write(head.toString().toByteArray(Charsets.UTF_8))
         out.flush()
 
-        var totalBytes = 0L
+        val guarded = GuardedOutputStream(out)
         val buf = ByteArray(STREAM_BUF)
-        ZipOutputStream(out).use { zos ->
-            zos.setLevel(0)
-            for ((file, arcName) in entries) {
-                try {
-                    val crc = CRC32()
-                    FileInputStream(file).use { fis ->
-                        while (true) {
-                            val r = fis.read(buf)
-                            if (r <= 0) break
-                            crc.update(buf, 0, r)
+        var done = 0L
+        var lastProg = 0L
+        try {
+            ZipOutputStream(guarded).use { zos ->
+                zos.setLevel(java.util.zip.Deflater.NO_COMPRESSION)
+                for ((file, arcName) in entries) {
+                    if (guarded.clientGone) break
+                    try {
+                        FileInputStream(file).use { fis ->
+                            zos.putNextEntry(ZipEntry(arcName))
+                            while (true) {
+                                val r = try { fis.read(buf) } catch (e: java.io.IOException) {
+                                    AppLog.w("Zip", "read failed ext=${file.extension}", e); -1
+                                }
+                                if (r <= 0) break
+                                zos.write(buf, 0, r)
+                                done += r
+                                val now = System.currentTimeMillis()
+                                if (now - lastProg >= 200L) {
+                                    lastProg = now
+                                    AppState.updateTransferProgress(zipName, done, total, "download")
+                                }
+                            }
+                            zos.closeEntry()
                         }
+                    } catch (e: java.util.zip.ZipException) {
+                        AppLog.w("Zip", "skip entry", e)
                     }
-                    val entry = ZipEntry(arcName).apply {
-                        method = ZipEntry.STORED
-                        size = file.length()
-                        compressedSize = file.length()
-                        this.crc = crc.value
-                    }
-                    zos.putNextEntry(entry)
-                    FileInputStream(file).use { fis ->
-                        while (true) {
-                            val r = fis.read(buf)
-                            if (r <= 0) break
-                            zos.write(buf, 0, r)
-                            totalBytes += r
-                        }
-                    }
-                    zos.closeEntry()
-                } catch (_: Exception) {}
+                }
             }
+            val lbl = AppI18n.tr(context, "downloaded", store.language)
+            AppState.recordTransfer("$zipName ($lbl • ${SettingsStore.formatSize(done)})", "download")
+            onTransferCompleted()
+        } catch (e: ClientGoneException) {
+            AppLog.w("Zip", "client disconnected after $done bytes", e)
         }
-        val lbl = AppI18n.tr(context, "downloaded", store.language)
-        AppState.recordTransfer("$zipName ($lbl • ${SettingsStore.formatSize(totalBytes)})", "download")
-        onTransferCompleted()
     }
 
     private fun serveAsset(out: OutputStream, rel: String) {
