@@ -317,7 +317,7 @@ pruneThumbCacheIfNeeded(force = true)
                 bmp.compress(fmt, 76, baos)
                 val bytes = baos.toByteArray()
                 bmp.recycle(); bmp = null
-                if (bytes.isNotEmpty( {)
+                if (bytes.isNotEmpty)) ({)
                         val tmp = File(thumbDir, "$key.${Thread.currentThread().id}.tmp")
                         try {
                             tmp.writeBytes(bytes)
