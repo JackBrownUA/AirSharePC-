@@ -25,9 +25,9 @@ class HiddenAndSearchV2Test {
 
         val hidden = setOf("Download/Private")
 
-        assertFalse(AccessPolicy.canRead(download, secret, hidden, showHidden = false, isMedia = false, rootStorage = root))
-        assertTrue(AccessPolicy.canRead(download, secret, hidden, showHidden = true, isMedia = false, rootStorage = root))
-        assertTrue(AccessPolicy.canRead(download, visible, hidden, showHidden = false, isMedia = false, rootStorage = root))
+        assertFalse(AccessPolicy.canRead(download, secret, hidden, showHidden = false, mediaOnly = false, storageRootForHidden = root))
+        assertTrue(AccessPolicy.canRead(download, secret, hidden, showHidden = true, mediaOnly = false, storageRootForHidden = root))
+        assertTrue(AccessPolicy.canRead(download, visible, hidden, showHidden = false, mediaOnly = false, storageRootForHidden = root))
 
         val recent = FileOps.scanRecentFiles(download, hidden, limit = 50, rootPrefix = "Download")
         val recentNames = (0 until recent.length()).map { recent.getJSONObject(it).getString("name") }
