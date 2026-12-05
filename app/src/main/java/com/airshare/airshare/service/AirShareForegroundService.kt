@@ -50,7 +50,7 @@ class AirShareForegroundService : Service() {
         private const val NOTIF_FG_ID = 1001
         private const val NOTIF_AUTH_ID = 2001
         private const val NOTIF_LOCKOUT_ID = 2002
-
+        private const val NOTIF_TIMEOUT_ID = 1003
         private const val WATCHER_INTERVAL_MS = 3_000L
         private const val CLEANUP_EVERY_TICKS = 20
         private const val MAX_MISSING_WIFI_TICKS = 3
@@ -174,7 +174,7 @@ class AirShareForegroundService : Service() {
             val srv = createHttpServer()
             val ok = srv.start(ip, port)
             if (!ok) {
-                AppState.showToast("Failed to start server on port $port", "error")
+                AppState.showToast(AppI18n.tr(this, "server_start_failed", store.language, "port" to port), "error")
                 stopServerAndSelf()
                 return
             }
@@ -197,7 +197,7 @@ class AirShareForegroundService : Service() {
             val srv = createHttpServer()
             val ok = srv.start(newIp, port)
             if (!ok) {
-                AppState.showToast("Failed to start server on port $port", "error")
+                AppState.showToast(AppI18n.tr(this, "server_start_failed", store.language, "port" to port), "error")
                 stopServerAndSelf()
                 return
             }
@@ -462,10 +462,12 @@ class AirShareForegroundService : Service() {
     }
 
     override fun onTimeout(startId: Int) {
+        sendAlertNotification(NOTIF_TIMEOUT_ID, "AirShare PC", AppI18n.tr(this, "server_stopped_timeout", store.language))
         stopServerAndSelf()
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        sendAlertNotification(NOTIF_TIMEOUT_ID, "AirShare PC", AppI18n.tr(this, "server_stopped_timeout", store.language))
         stopServerAndSelf()
     }
 
