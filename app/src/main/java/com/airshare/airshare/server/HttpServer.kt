@@ -4,6 +4,7 @@ import android.content.Context
 import android.webkit.MimeTypeMap
 import com.airshare.airshare.AppI18n
 import com.airshare.airshare.AppState
+import com.airshare.airshare.AppLog
 import com.airshare.airshare.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,6 +25,11 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
@@ -47,6 +53,10 @@ class HttpServer(
     private val activeTransfers = java.util.concurrent.atomic.AtomicInteger(0)
     private val ipConnections = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
     private val ipPreAuthConnections = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private val openSockets: MutableSet<Socket> = java.util.Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
+    private class HeaderTooLarge : java.io.IOException()
+private class PayloadTooLarge : java.io.IOException()
+private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.incrementAndGet(); touchActivity(); return try { block() } finally { activeTransfers.decrementAndGet(); touchActivity() } }
 
     companion object {
         private const val MAX_UPLOAD_BYTES = 4L * 1024L * 1024L * 1024L
@@ -64,6 +74,7 @@ class HttpServer(
     }
 
     fun start(bindIp: String?, port: Int): Boolean {
+        if (bindIp.isNullOrBlank()) return false
         stop()
         touchActivity()
         return try {
@@ -77,12 +88,12 @@ class HttpServer(
             serverSocket = ss
             running = true
             pool = java.util.concurrent.ThreadPoolExecutor(
-                16,
+                48,
                 48,
                 30L,
                 java.util.concurrent.TimeUnit.SECONDS,
                 java.util.concurrent.ArrayBlockingQueue(128)
-            )
+            ).apply { allowCoreThreadTimeOut(true) }
             acceptThread = Thread({
                 while (running) {
                     try {
@@ -90,12 +101,16 @@ class HttpServer(
                         sock.tcpNoDelay = true
                         sock.soTimeout = 10_000
                         try {
+                    openSockets.add(sock)
                             pool?.execute { handleClient(sock) }
                         } catch (_: java.util.concurrent.RejectedExecutionException) {
+                    try { sock.getOutputStream().write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray()) } catch (_: Exception) {}
+                    openSockets.remove(sock)
                             try { sock.close() } catch (_: Exception) {}
                         }
                     } catch (_: Exception) {
                         if (!running) break
+                    try { Thread.sleep(50) } catch (_: InterruptedException) { break }
                     }
                 }
             }, "AirShare-Accept").apply {
@@ -103,7 +118,8 @@ class HttpServer(
                 start()
             }
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLog.w("HttpServer", "start failed", e)
             stop()
             false
         }
@@ -116,16 +132,18 @@ class HttpServer(
         try { pool?.shutdownNow() } catch (_: Exception) {}
         pool = null
         acceptThread = null
+        openSockets.toList().forEach { try { it.close() } catch (e: Exception) { AppLog.w("HttpServer", "close socket", e) } }
+        openSockets.clear()
     }
 
-    private fun readLine(ins: InputStream): String? {
+    private fun readLine(ins: InputStream, deadlineNs: Long): String? {
         val baos = ByteArrayOutputStream(128)
         var b = ins.read()
         if (b == -1) return null
         while (b != -1) {
             if (b == '\n'.code) break
             if (b != '\r'.code) baos.write(b)
-            if (baos.size() > 16384) break
+            if (baos.size() > 16384) throw HeaderTooLarge()
             b = ins.read()
         }
         return baos.toString("UTF-8")
@@ -160,7 +178,7 @@ class HttpServer(
     }
 
     private fun readBodyBytes(ins: InputStream, headers: Map<String, String>, maxBytes: Int = 2 * 1024 * 1024): ByteArray {
-        val len = headers["content-length"]?.toIntOrNull()?.coerceIn(0, maxBytes) ?: 0
+        val declared = headers["content-length"]?.toLongOrNull() ?: 0L; if (declared > maxBytes) throw PayloadTooLarge(); val len = declared.toInt().coerceIn(0, maxBytes)
         if (len <= 0) return ByteArray(0)
         val out = ByteArray(len)
         var off = 0
@@ -205,7 +223,7 @@ class HttpServer(
             return
         }
         var unauthCount: java.util.concurrent.atomic.AtomicInteger? = ipPreAuthConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
-        if (unauthCount!!.incrementAndGet() > 6) {
+        if (unauthCount!!.incrementAndGet() > 12) {
             unauthCount.decrementAndGet()
             ipCount.decrementAndGet()
             try { sock.close() } catch (_: Exception) {}
@@ -214,8 +232,8 @@ class HttpServer(
         try {
             val ins = BufferedInputStream(sock.getInputStream(), 65536)
             val out = BufferedOutputStream(sock.getOutputStream(), 65536)
-
-            val reqLine = readLine(ins) ?: return
+            val headerDeadlineNs = System.nanoTime() + 15_000_000_000L
+            val reqLine = readLine(ins, headerDeadlineNs) ?: return
             if (reqLine.length > 16384) {
                 sendText(out, 431, "Request Header Fields Too Large", "Header too large")
                 return
@@ -226,7 +244,6 @@ class HttpServer(
             val rawTarget = parts[1]
 
             val headers = HashMap<String, String>()
-            val headerDeadlineNs = System.nanoTime() + 15_000_000_000L
             var headerBytes = reqLine.length
             var headerCount = 0
             while (true) {
@@ -234,7 +251,7 @@ class HttpServer(
                     sendText(out, 408, "Request Timeout", "Header timeout")
                     return
                 }
-                val line = readLine(ins) ?: break
+                val line = readLine(ins, headerDeadlineNs) ?: break
                 if (line.length > 16384) {
                     sendText(out, 431, "Request Header Fields Too Large", "Header too large")
                     return
@@ -376,7 +393,6 @@ class HttpServer(
                         200,
                         JSONObject()
                             .put("items", FileOps.listTrashItems(storage))
-                            .put("trash_path", File(storage, FileOps.TRASH_DIR_NAME).absolutePath),
                     )
                 }
                method == "GET" && path == "/api/status" -> { sendJson(out, 200, JSONObject().put("trusted", session.trusted).put("active_folder", store.activeFolderKey).put("show_hidden", session.trusted && store.showHidden).put("lang", lang)) }
@@ -407,7 +423,7 @@ class HttpServer(
                     for (i in fromIdx until toIdx) slice.put(all.get(i))
                     sendJson(out, 200, JSONObject().put("results", slice).put("total", total).put("page", safePage).put("total_pages", totalPages))
                 }
-                method == "GET" && path == "/api/hash" -> {
+                method == "GET" && path == "/api/hash" -> trackTransfer {
                     val rel = (query["path"]?.firstOrNull() ?: "").replace("\u0000", "").trimStart('/')
                     val f = File(activeStorage(), rel)
                     if (!f.isFile || !AccessPolicy.canRead(activeStorage(), f, store.hiddenItems.toSet(), session.trusted && store.showHidden, false, store.getRootStorageDir())) {
@@ -417,14 +433,14 @@ class HttpServer(
                         sendJson(out, 200, JSONObject().put("name", f.name).put("sha256", sha))
                     }
                 }
-                (method == "GET" || method == "HEAD") && path.startsWith("/file/") -> {
+                (method == "GET" || method == "HEAD") && path.startsWith("/file/") -> trackTransfer {
                     val rel = urlDecode(path.removePrefix("/file/")).replace("\u0000", "").trimStart('/')
                     val f = File(activeStorage(), rel)
                     val asAttach = query["download"]?.firstOrNull() == "1"
                     val isThumb = query["thumb"]?.firstOrNull() == "1"
                     streamFile(out, activeStorage(), f, headers, asAttach, isThumb, 0L, method == "HEAD", showHidden = session.trusted && store.showHidden, mediaOnly = false)
                 }
-                (method == "GET" || method == "HEAD") && path.startsWith("/media/") -> {
+                (method == "GET" || method == "HEAD") && path.startsWith("/media/") -> trackTransfer {
                     val sub = path.removePrefix("/media/")
                     val (cleanSub, pathThumb) = when {
                         sub.startsWith("thumb/") -> sub.removePrefix("thumb/") to true
@@ -440,15 +456,15 @@ class HttpServer(
                     val mid = mediaLibrary.findMediaId(f)
                     streamFile(out, scope, f, headers, asAttach, isThumb, mid, method == "HEAD", showHidden = session.trusted && store.showHidden, mediaOnly = true)
                 }
-                method == "GET" && path == "/zip" -> {
+                method == "GET" && path == "/zip" ->trackTransfer  {
                     val rel = (query["dir"]?.firstOrNull() ?: query["path"]?.firstOrNull() ?: "").replace("\u0000", "").trimStart('/')
                     streamFolderZip(out, File(activeStorage(), rel), showHidden = session.trusted && store.showHidden)
                 }
-                method == "GET" && path == "/download_selected" -> {
+                method == "GET" && path == "/download_selected" ->trackTransfer  {
                     val files = (query["files"] ?: emptyList()) + (query["p"] ?: emptyList())
                     streamSelectedZip(out, files, showHidden = session.trusted && store.showHidden)
                 }
-                method == "POST" && path == "/upload" -> {
+                method == "POST" && path == "/upload" -> trackTransfer {
                     if (!session.trusted) {
                         sendText(out, 403, "Forbidden", "Trusted device required")
                         return
@@ -464,10 +480,10 @@ class HttpServer(
                 }
                 else -> sendText(out, 404, "Not Found", "Not Found")
             }
-        } catch (_: Exception) {
+        } catch (_: HeaderTooLarge) { try { sendText(BufferedOutputStream(sock.getOutputStream()), 431, "Request Header Fields Too Large", "Header too large") } catch (_: Exception) {} } catch (_: PayloadTooLarge) { try { sendText(BufferedOutputStream(sock.getOutputStream()), 413, "Payload Too Large", "Payload too large") } catch (_: Exception) {} } catch (e: Exception) { AppLog.w("HttpServer", "request failed", e)
         } finally {
-            unauthCount?.decrementAndGet()
-            ipCount.decrementAndGet()
+            openSockets.remove(sock); unauthCount?.let { if (it.decrementAndGet() <= 0) ipPreAuthConnections.remove(ip, it) }
+            if (ipCount.decrementAndGet() <= 0) ipConnections.remove(ip, ipCount)
             try { sock.close() } catch (_: Exception) {}
         }
     }
@@ -666,7 +682,6 @@ class HttpServer(
                 .put("show_hidden", showHidden)
                 .put("active_folder", store.activeFolderKey)
                 .put("upload_dest", uploadDest)
-                .put("trash_path", File(storage, FileOps.TRASH_DIR_NAME).absolutePath)
                 .put("favorites", favArr)
                 .put("page", page)
                 .put("total_pages", totalPages)
