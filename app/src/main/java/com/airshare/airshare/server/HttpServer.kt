@@ -183,6 +183,18 @@ class HttpServer(
     private fun deviceIdFrom(cookies: Map<String, String>): String =
         cookies["airshare_dev"]?.takeIf { SecurityManager.isValidDeviceId(it) } ?: SecurityManager.randomHex(16)
 
+    private fun activePrefix(storage: File): String =
+        AccessPolicy.relativePath(store.getRootStorageDir(), storage).orEmpty()
+
+    private fun toRootRel(prefix: String, relInActive: String): String {
+        val clean = relInActive.replace('\\', '/').trim('/')
+        return when {
+            prefix.isEmpty() -> clean
+            clean.isEmpty() -> prefix
+            else -> "$prefix/$clean"
+        }
+    }
+
     private fun handleClient(sock: Socket) {
         try { sock.soTimeout = 10_000 } catch (_: Exception) {}
         val ip = sock.inetAddress?.hostAddress?.substringBefore("%") ?: "unknown"
@@ -350,7 +362,7 @@ class HttpServer(
                 method == "GET" && path == "/api/recent" -> {
                     val storage = activeStorage()
                     val hid = if (session.trusted && store.showHidden) emptySet() else store.hiddenItems.toSet()
-                    val items = FileOps.scanRecentFiles(storage, hid, 120)
+                    val items = FileOps.scanRecentFiles(storage, hid, 120, rootPrefix = activePrefix(storage))
                     sendJson(out, 200, JSONObject().put("results", items))
                 }
                 method == "GET" && path == "/api/trash" -> {
@@ -384,7 +396,8 @@ class HttpServer(
                     val limit = (query["limit"]?.firstOrNull()?.toIntOrNull() ?: 150).coerceIn(20, 500)
                     val fl = AppI18n.tr(context, "web_folder", lang)
                     val showHid = session.trusted && store.showHidden
-                    val all = FileOps.searchStorage(activeStorage(), q, fl, store.hiddenItems.toSet(), showHid)
+                    val storage = activeStorage()
+                val all = FileOps.searchStorage(storage, q, fl, store.hiddenItems.toSet(), showHid, rootPrefix = activePrefix(storage))
                     val total = all.length()
                     val totalPages = if (total == 0) 1 else ((total + limit - 1) / limit)
                     val safePage = page.coerceAtMost(totalPages)
@@ -583,12 +596,14 @@ class HttpServer(
         val favorites = store.favorites
         val hiddenSet = store.hiddenItems.toSet()
         val showHidden = trusted && store.showHidden
+        val prefix = activePrefix(storage)
+        val rootDir = store.getRootStorageDir()
 
         val rawFiles = dir.listFiles()?.filter { f ->
             val n = f.name
             if (FileOps.isInternalHidden(n) || n.startsWith(".")) return@filter false
             val relItem = if (relDir.isEmpty()) n else "$relDir/$n"
-            if (!showHidden && (n in hiddenSet || relItem in hiddenSet)) return@filter false
+            if (!showHidden && AccessPolicy.isHiddenPath(toRootRel(prefix, relItem), hiddenSet)) return@filter false
             true
         } ?: emptyList()
 
@@ -596,7 +611,7 @@ class HttpServer(
             compareBy<File>(
                 { f ->
                     val relItem = if (relDir.isEmpty()) f.name else "$relDir/${f.name}"
-                    !(f.name in favorites || relItem in favorites)
+                    !(toRootRel(prefix, relItem) in favorites)
                 },
                 { !it.isDirectory },
                 { it.name.lowercase(Locale.ROOT) },
@@ -628,15 +643,16 @@ class HttpServer(
                     .put("is_dir", isDir)
                     .put("size_str", if (isDir) AppI18n.tr(context, "web_folder", lang) else SettingsStore.formatSize(f.length()))
                     .put("kind", kind)
-                    .put("fav", f.name in favorites || relItem in favorites),
+                    .put("fav", toRootRel(prefix, relItem) in favorites),
             )
         }
 
         val favArr = JSONArray()
         for (fav in favorites) {
-            val ff = File(storage, fav)
-            if (SecurityManager.isWithinStorage(storage, ff) && ff.isDirectory) {
-                favArr.put(fav)
+            val ff = File(rootDir, fav)
+            val inActive = AccessPolicy.relativePath(storage, ff)
+            if (!inActive.isNullOrEmpty() && ff.isDirectory) {
+                favArr.put(inActive)
             }
         }
 
@@ -673,7 +689,7 @@ class HttpServer(
         when (op) {
             "rename" -> {
                 val oldPath = obj.optString("path"); val newName = obj.optString("new_name"); if (AccessPolicy.isInternalPath(oldPath) || AccessPolicy.isInternalPath(newName)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.renameItem(storage, oldPath, newName)
-                if (ok) { FileOps.invalidateRecentCache(); val rootStorage = store.getRootStorageDir(); val oldFile = File(storage, oldPath); val newFile = File(oldFile.parentFile ?: storage, newName); val oldFullRel = AccessPolicy.relativePath(rootStorage, oldFile); val newFullRel = AccessPolicy.relativePath(rootStorage, newFile); if (!oldFullRel.isNullOrBlank() && !newFullRel.isNullOrBlank()) store.renameEntryPrefix(oldFullRel, newFullRel) }; sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
+                if (ok) { FileOps.invalidateRecentCache(); val prefix = activePrefix(storage); val oldFile = File(storage, oldPath); val newFile = File(oldFile.parentFile ?: storage, msg); val oldRel = AccessPolicy.relativePath(storage, oldFile); val newRel = AccessPolicy.relativePath(storage, newFile); if (!oldRel.isNullOrBlank() && !newRel.isNullOrBlank()) { val oldRootRel = toRootRel(prefix, oldRel); val newRootRel = toRootRel(prefix, newRel); store.renameEntryPrefix(oldRootRel, newRootRel) } }; sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
             }
             "move", "copy" -> {
                 val paths = jsonStringList("paths"); val destDir = obj.optString("dest_dir"); if (paths.any { AccessPolicy.isInternalPath(it) } || AccessPolicy.isInternalPath(destDir)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, done) = FileOps.moveOrCopyItems(storage, paths, destDir, op == "copy")
@@ -704,17 +720,27 @@ class HttpServer(
                 sendJson(out, 200, JSONObject().put("ok", true).put("purged", cnt))
             }
             "fav" -> {
-                val rel = obj.optString("rel_path").trim('/')
+                val relActive = obj.optString("rel_path").trim('/')
+                val rootRel = toRootRel(activePrefix(storage), relActive)
+                if (relActive.isEmpty() || AccessPolicy.isInternalPath(rootRel) || AccessPolicy.relativePath(storage, File(storage, relActive)) == null) {
+                    sendJson(out, 400, JSONObject().put("ok", false)); return
+                }
                 val list = store.favorites.toMutableList()
-                if (rel in list) list.remove(rel) else if (rel.isNotEmpty()) list.add(rel)
+                if (rootRel in list) list.remove(rootRel) else list.add(rootRel)
                 store.favorites = list
+                FileOps.invalidateRecentCache()
                 sendJson(out, 200, JSONObject().put("ok", true))
             }
             "hide" -> {
-                val rel = obj.optString("rel_path").trim('/')
+                val relActive = obj.optString("rel_path").trim('/')
+                val rootRel = toRootRel(activePrefix(storage), relActive)
+                if (relActive.isEmpty() || AccessPolicy.isInternalPath(rootRel) || AccessPolicy.relativePath(storage, File(storage, relActive)) == null) {
+                    sendJson(out, 400, JSONObject().put("ok", false)); return
+                }
                 val list = store.hiddenItems.toMutableList()
-                if (rel in list) list.remove(rel) else if (rel.isNotEmpty()) list.add(rel)
+                if (rootRel in list) list.remove(rootRel) else list.add(rootRel)
                 store.hiddenItems = list
+                FileOps.invalidateRecentCache()
                 sendJson(out, 200, JSONObject().put("ok", true))
             }
             "show_hidden", "toggle_hidden" -> {
