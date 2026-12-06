@@ -24,6 +24,7 @@ import com.airshare.airshare.MainActivity
 import com.airshare.airshare.R
 import com.airshare.airshare.SettingsStore
 import com.airshare.airshare.server.AuthChallenge
+import com.airshare.airshare.server.FileOps
 import com.airshare.airshare.server.HttpServer
 import com.airshare.airshare.server.MediaLibrary
 import com.airshare.airshare.server.SecurityManager
@@ -185,6 +186,13 @@ class AirShareForegroundService : Service() {
             AppState.setServerRunning(true, "http://$ip:$port")
             updateForegroundNotification()
             startAutoOffWatcher()
+            serviceScope.launch(Dispatchers.IO) {
+                try {
+                    FileOps.cleanupOrphanParts(store.resolveFolder(store.activeFolderKey))
+                } catch (e: Exception) {
+                    AppLog.w(TAG, "cleanupOrphanParts failed", e)
+                }
+            }
         }
     }
 
