@@ -436,7 +436,7 @@ class MainActivity : FragmentActivity() {
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         Text(
-                                            text = AppI18n.tr(context, "status_port_pin", lang, "port" to currentPort, "pin" to currentPin),
+                                            text = AppI18n.tr(this@MainActivity, "status_port_pin", lang, "port" to currentPort, "pin" to currentPin),
                                             color = palette.subtext,
                                             fontSize = 11.5.sp,
                                         )
