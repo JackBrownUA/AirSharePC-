@@ -239,5 +239,6 @@
   "status_port_pin": "Prievadas {port} • PIN {pin}",
   "web_hashing": "Tikrinama… {pct}%",
   "web_upload_partial": "Įkelta: {ok}, nepavyko: {failed}",
-  "web_zip_too_big": "Archyvas didesnis nei 4 GB. Atsisiųskite failus atskirai."
+  "web_zip_too_big": "Archyvas didesnis nei 4 GB. Atsisiųskite failus atskirai.",
+  "web_bio_code_hint": "Jei telefonas paprašys pasirinkti skaičių, pasirinkite šį."
 }
