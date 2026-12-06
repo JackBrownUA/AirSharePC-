@@ -44,7 +44,7 @@
   "help_body": "1. Verbinden Sie Ihr Telefon und Ihren PC mit demselben WLAN (oder aktivieren Sie den WLAN-Hotspot am Telefon).\n\n2. Tippen Sie auf die grüne Schaltfläche «Verbinden», um den lokalen Server zu starten.\n\n3. Kopieren Sie den Link oder geben Sie ihn manuell in die Adresszeile Ihres PC-Browsers ein, um Dateien herunter- und hochzuladen.\n\n4. Wählen Sie im Tab «Dateien» den freigegebenen Ordner aus; unter «Geräte» können Sie jeden PC jederzeit trennen.",
   "help_title": "Hilfe & Anleitung",
   "history_cleared": "Verlauf gelöscht",
-  "http_warn": "Lokales WLAN • Geschützt mit PWA & SHA-256",
+  "http_warn": "Lokales Netzwerk • HTTP (unverschlüsselt)",
   "keep_alive": "Im Hintergrund arbeiten",
   "lang_subtitle": "Sprache der Benutzeroberfläche wählen:",
   "lang_title": "Sprache",
