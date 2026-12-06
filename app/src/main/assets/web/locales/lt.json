@@ -44,7 +44,7 @@
   "help_body": "1. Prijunkite telefoną ir kompiuterį prie to paties Wi-Fi tinklo (arba telefone įjunkite Wi-Fi prieigos tašką).\n\n2. Paspauskite žalią mygtuką «Prisijungti», kad paleistumėte vietinį failų serverį.\n\n3. Nukopijuokite nuorodą arba įveskite ją rankiniu būdu į kompiuterio naršyklės adreso juostą failų atsisiuntimui ir įkėlimui.\n\n4. Skirtuke «Failai» pasirinkite bendrinamą aplanką, o skirtuke «Įrenginiai» galite bet kada atjungti kompiuterį.",
   "help_title": "Pagalba ir instrukcija",
   "history_cleared": "Istorija išvalyta",
-  "http_warn": "Vietinis Wi-Fi • PWA ir SHA-256 apsauga",
+  "http_warn": "Vietinis tinklas • HTTP (nešifruota)",
   "keep_alive": "Veikti fone",
   "lang_subtitle": "Pasirinkite programos kalbą:",
   "lang_title": "Kalba",
