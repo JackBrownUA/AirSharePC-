@@ -177,13 +177,6 @@ object SecurityManager {
         authStartHistory.clear()
         rejectionHistory.clear()
     }
-
-    fun resetRateLimits() = synchronized(lock) {
-        failures.clear()
-        sessions.clear()
-        challenges.clear()
-        sessionSecret = randomHex(16)
-    }
         private fun normalizeIp(ip: String): String = ip.substringAfterLast("•").trim()
     
     fun setIpDisconnected(ip: String, disconnected: Boolean) = synchronized(lock) {
