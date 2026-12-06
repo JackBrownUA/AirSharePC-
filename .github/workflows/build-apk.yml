@@ -55,6 +55,9 @@ jobs:
         run: npx --yes eslint@8 --no-eslintrc --env browser,es2022 --parser-options=ecmaVersion:2022 --global __INIT_THEME__,__INIT_LANG__,__INIT_I18N__,__I18N__ --rule '{"no-undef":"error"}' app/src/main/assets/web/app.js app/src/main/assets/web/login.js
       - name: Check Locales
         run: python3 scripts/check-locales.py
+      - name: Play readiness report
+        run: python3 scripts/play-readiness.py --allow-ci-icons
+        continue-on-error: true
       - name: Run Unit Tests
         run: gradle testDebugUnitTest --stacktrace
       - name: Build Debug APK
