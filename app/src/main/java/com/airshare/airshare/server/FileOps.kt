@@ -57,7 +57,7 @@ object FileOps {
         if (!dir.exists()) dir.mkdirs()
         val nomedia = File(dir, ".nomedia")
         if (!nomedia.exists()) {
-            try { nomedia.createNewFile() } catch (_: Exception) {}
+            try { nomedia.createNewFile() } catch (e: Exception) { AppLog.w("FileOps", "cleanup/nomedia failed", e) }
         }
         val target = trashMetaFile(storage)
         val tmp = File(dir, ".meta.json.tmp")
@@ -80,7 +80,7 @@ object FileOps {
         val dir = trashRoot(storage)
         if (!dir.exists()) dir.mkdirs()
         val nomedia = File(dir, ".nomedia")
-        if (!nomedia.exists()) try { nomedia.createNewFile() } catch (_: Exception) {}
+        if (!nomedia.exists()) try { nomedia.createNewFile() } catch (e: Exception) { AppLog.w("FileOps", "cleanup/nomedia failed", e) }
         val meta = loadTrashMeta(storage)
         val moved = mutableListOf<String>()
 
@@ -288,7 +288,7 @@ object FileOps {
                 done += rel to newRel
             } catch (e: Exception) {
                 AppLog.w("FileOps", "move/copy failed", e)
-                try { target?.deleteRecursively() } catch (_: Exception) {}
+                try { target?.deleteRecursively() } catch (e: Exception) { AppLog.w("FileOps", "cleanup/nomedia failed", e) }
                 failed += rel to (e.message ?: e.javaClass.simpleName)
             }
         }
