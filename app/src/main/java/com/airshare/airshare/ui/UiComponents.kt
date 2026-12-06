@@ -165,8 +165,8 @@ fun RadarHeroCard(
     onToggleServer: () -> Unit,
     onCopyAddress: () -> Unit,
 ) {
-    val transition = rememberInfiniteTransition(label = "radar")
-    val wavePhase by transition.animateFloat(
+    val wavePhaseState: androidx.compose.runtime.State<Float>? = if (serverRunning) {
+        rememberInfiniteTransition(label = "radar").animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -175,7 +175,9 @@ fun RadarHeroCard(
         ),
         label = "wavePhase",
     )
-
+    } else null
+    val ringPath = remember { Path() }
+    
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -194,6 +196,7 @@ fun RadarHeroCard(
                 .clipToBounds(),
         ) {
 Canvas(modifier = Modifier.fillMaxSize()) {
+    val wavePhase = wavePhaseState?.value ?: 0f
     val centerY = size.height * 0.25f
 val center = Offset(size.width / 2f, centerY)
 val maxR = minOf(centerY - 8.dp.toPx(), size.width * 0.26f, 66.dp.toPx()).coerceAtLeast(38.dp.toPx())
@@ -211,7 +214,8 @@ val ringColor = if (serverRunning) palette.green.copy(alpha = 0.48f) else palett
 radii.forEachIndexed { idx, baseR ->
 val amp = amps[idx]
 val phase = if (serverRunning) wavePhase + idx * 1.15f else 0f
-val path = Path()
+val path = ringPath
+path.rewind()    
 for (s in 0 until steps) {
 val ang = ((2.0 * PI * s) / steps).toFloat()
 val wave = if (amp > 0f) {
