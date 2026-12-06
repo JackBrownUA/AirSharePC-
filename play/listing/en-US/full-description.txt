@@ -1,0 +1,19 @@
+AirShare PC turns your phone into a private file server on your local Wi-Fi. Open the address shown in the app in any PC browser, sign in, and manage the files on your phone from your computer. Nothing goes through the internet and no account is needed.
+
+What you can do from the browser:
+• Browse folders and download files, including large videos with seeking
+• Upload files from your PC (with SHA-256 verification)
+• Rename, move, copy and delete files; deleted items go to a recoverable trash
+• Search, recent files, favorites, and a photo and video gallery with thumbnails
+• Download folders or a selection as a ZIP archive
+• Share Camera Roll, Downloads, Documents or All Storage
+
+Sign-in and control stay on your phone:
+• Sign in with the PIN shown in the app, or approve sign-in on the phone (number matching)
+• Trusted devices can approve quickly with your fingerprint; other devices get read-only guest access until you allow more
+• Connected devices list: switch trust or disconnect any device at any time
+• Wrong PIN attempts are rate-limited; auto-off timer stops the server automatically
+
+Works offline: no internet required, only a shared Wi-Fi network or your phone's hotspot.
+
+Important: the connection uses plain HTTP on your local network and is not encrypted. Use it on networks you trust. AirShare PC collects no personal data, shows no ads and contains no analytics.
