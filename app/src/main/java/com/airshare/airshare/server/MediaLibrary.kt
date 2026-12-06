@@ -72,7 +72,7 @@ pruneThumbCacheIfNeeded(force = true)
                 val len = f.length()
                 if (f.delete()) total -= len
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) { AppLog.w("MediaLibrary", "operation failed", e) }
     }
     
     fun invalidateCache() = synchronized(cacheLock) {
@@ -141,7 +141,7 @@ pruneThumbCacheIfNeeded(force = true)
                         result.add(MediaItem(id, name, absPath, rel, bucket, size, dateSec, kind))
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) { AppLog.w("MediaLibrary", "operation failed", e) }
         }
 
         scanUri(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image")
@@ -299,7 +299,7 @@ pruneThumbCacheIfNeeded(force = true)
                         }
                     }
                 } finally {
-                    try { mmr.release() } catch (_: Exception) {}
+                    try { mmr.release() } catch (e: Exception) { AppLog.w("MediaLibrary", "operation failed", e) }
                 }
             }
             if (bmp == null && ext in SecurityManager.IMAGE_EXTS) {
@@ -333,15 +333,12 @@ pruneThumbCacheIfNeeded(force = true)
                 }
             }
         } catch (_: Exception) {
-            try { bmp?.recycle() } catch (_: Exception) {}
+            try { bmp?.recycle() } catch (e: Exception) { AppLog.w("MediaLibrary", "operation failed", e) }
         } catch (e: OutOfMemoryError) {
             AppLog.w("MediaLibrary", "OOM generating thumbnail for ${file.name}", e)
-            try { bmp?.recycle() } catch (_: Exception) {}
+            try { bmp?.recycle() } catch (e: Exception) { AppLog.w("MediaLibrary", "operation failed", e) }
             return ThumbResult.NotFound
         } finally { thumbSemaphore.release() }
         return ThumbResult.NotFound
     }
-
-    fun getOrCreateThumbnail(file: File, mediaId: Long = 0L): ByteArray? =
-        (getOrCreateThumbnailResult(file, mediaId) as? ThumbResult.Ok)?.bytes
 }
