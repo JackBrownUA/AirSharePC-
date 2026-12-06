@@ -148,10 +148,7 @@ pruneThumbCacheIfNeeded(force = true)
         scanUri(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video")
         result.sortByDescending { it.dateModifiedSec }
         val map = HashMap<String, Long>(result.size * 2)
-        for (item in result) {
-            val cp = try { File(item.absPath).canonicalPath } catch (_: Exception) { item.absPath }
-            map[cp] = item.id
-        }
+        for (item in result) map[item.absPath] = item.id
         idByPath = map
 
         synchronized(cacheLock) {
@@ -163,8 +160,9 @@ pruneThumbCacheIfNeeded(force = true)
     }
 
     fun findMediaId(file: File): Long {
-        val p = try { file.canonicalPath } catch (_: Exception) { return 0L }
         if (idByPath.isEmpty()) queryAllMedia()
+        idByPath[file.absolutePath]?.let { return it }
+        val p = try { file.canonicalPath } catch (_: Exception) { return 0L }
         return idByPath[p] ?: 0L
     }
 
@@ -186,8 +184,7 @@ pruneThumbCacheIfNeeded(force = true)
         for (item in all) {
                    if (!trusted) {
                 if (scopePath != null) {
-                    val itemPath = try { File(item.absPath).canonicalPath } catch (_: Exception) { item.absPath }
-                    if (!itemPath.startsWith(scopePath + File.separator)) continue
+                    if (!item.absPath.startsWith(scopePath + File.separator)) continue
                 } else if (!item.relPath.startsWith("DCIM/Camera/", ignoreCase = true)) {
                     continue
                 }
