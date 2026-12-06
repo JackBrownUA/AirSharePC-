@@ -155,13 +155,16 @@
       }
       activeCid = data.cid; 
       const effectiveMode = data.mode || mode;
-      if (effectiveMode === "pairs" && data.target) {
-        codeEl.textContent = data.target;
-        codeEl.style.display = "block";
-        setStatus(t("web_pairs_waiting", { code: data.target }), false);
-      } else {
-        setStatus(t("web_bio_waiting"), false);
-      }
+      if (data.target) {
+            codeEl.textContent = data.target;
+            codeEl.style.display = "block";
+        }
+    if (effectiveMode === "pairs" && data.target) {
+      setStatus(t("web_pairs_waiting", { code: data.target }), false);
+    } else {
+      const hint = t("web_bio_code_hint");
+      setStatus(t("web_bio_waiting") + (data.target && hint && hint !== "web_bio_code_hint" ? " " + hint : ""), false);
+    }
 
       pollTimer = setInterval(async () => {
         if (!activeCid) return;
