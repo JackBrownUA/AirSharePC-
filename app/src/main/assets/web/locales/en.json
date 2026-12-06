@@ -239,5 +239,6 @@
 "status_port_pin": "Port {port} • PIN {pin}",
 "web_hashing": "Verifying… {pct}%",
 "web_upload_partial": "Uploaded: {ok}, failed: {failed}",
-"web_zip_too_big": "Archive is larger than 4 GB. Download files separately."
+"web_zip_too_big": "Archive is larger than 4 GB. Download files separately.",
+  "web_bio_code_hint": "If your phone asks you to pick a number, pick this one."
 }
