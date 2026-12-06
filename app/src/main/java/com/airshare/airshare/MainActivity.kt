@@ -212,10 +212,22 @@ class MainActivity : FragmentActivity() {
         prompt.authenticate(info)
     }
 
-    private fun copyToClipboard(label: String, text: String, toastMsg: String) {
+    private fun copyToClipboard(label: String, text: String, toastMsg: String, sensitive: Boolean = false) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText(label, text))
-        AppState.showToast(toastMsg)
+        val clip = ClipData.newPlainText(label, text)
+        if (sensitive) {
+            clip.description.extras = android.os.PersistableBundle().apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                } else {
+                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                }
+            }
+        }
+        cm.setPrimaryClip(clip)
+        if (!sensitive || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            AppState.showToast(toastMsg)
+        }
     }
 
     @Composable
@@ -424,7 +436,7 @@ class MainActivity : FragmentActivity() {
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         Text(
-                                            text = "Port $currentPort • PIN $currentPin",
+                                            text = AppI18n.tr(context, "status_port_pin", lang, "port" to currentPort, "pin" to currentPin),
                                             color = palette.subtext,
                                             fontSize = 11.5.sp,
                                         )
@@ -743,6 +755,7 @@ class MainActivity : FragmentActivity() {
                                             onClick = {
                                                 SecurityManager.setIpTrusted(cleanIp, !isTrusted)
                                                 if (isTrusted) store.revokeDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
+                            else store.trustDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
                                                 AppState.bumpDevices()
                                             },
                                             label = { Text(if (isTrusted) t("btn_trust") else t("btn_guest"), fontSize = 11.sp) },
@@ -750,7 +763,10 @@ class MainActivity : FragmentActivity() {
                                         OutlinedButton(
                                             onClick = {
                                                 SecurityManager.setIpDisconnected(cleanIp, !isDisc)
-                                               if (!isDisc) store.revokeDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
+                                               if (!isDisc) {
+                                store.revokeDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
+                                SecurityManager.removeSessionsForIp(cleanIp)
+                            }
                                                 AppState.bumpDevices()
                                             },
                                         ) {
@@ -856,6 +872,7 @@ class MainActivity : FragmentActivity() {
 
             if (showSecurityModal) {
                 var pinInput by remember { mutableStateOf(currentPin) }
+            var pinError by remember { mutableStateOf<String?>(null) }
                 OriginalModalDialog(
                     palette = palette,
                     title = t("pin_title"),
@@ -865,11 +882,14 @@ class MainActivity : FragmentActivity() {
                         TextButton(onClick = { showSecurityModal = false }) { Text(t("cancel"), color = palette.subtext) }
                         Button(
                             onClick = {
-                                if (!SettingsStore.isWeakPin(pinInput)) {
-                                    store.password = pinInput.trim()
-                                    currentPin = store.password
-                                }
-                                showSecurityModal = false
+                                if (SettingsStore.isWeakPin(pinInput.trim())) {
+                            pinError = t("pin_weak_error")
+                        } else {
+                            store.password = pinInput.trim()
+                            currentPin = store.password
+                            showSecurityModal = false
+                            AppState.showToast(t("pin_changed_all_disconnected"))
+                        }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = palette.green, contentColor = Color.White),
                         ) { Text(t("pin_save")) }
@@ -878,19 +898,24 @@ class MainActivity : FragmentActivity() {
                     Text(t("pin_subtitle"), fontSize = 12.5.sp, color = palette.subtext)
                     OutlinedTextField(
                         value = pinInput,
-                        onValueChange = { pinInput = it.filter(Char::isDigit).take(12) },
+                        onValueChange = { pinInput = it.filter { c -> c in '0'..'9' }.take(12); pinError = null },
                         singleLine = true,
                         label = { Text(t("pin_new")) },
                     )
+                    pinError?.let { Text(it, color = palette.red, fontSize = 12.sp) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
-                        val fresh = SettingsStore.generatePin()
-                        pinInput = fresh
-                        store.password = fresh
-                        currentPin = fresh
-                        copyToClipboard("AirShare PIN", fresh, t("copied_clipboard"))
+                        pinInput = SettingsStore.generatePin()
+                        pinError = null
                     }) {
-                        Text(t("copy_url").replace("URL", "PIN"), color = palette.blue)
+                        Text(t("pin_regenerate"), color = palette.blue)
                     }
+                    TextButton(onClick = {
+                        copyToClipboard("AirShare PIN", currentPin, t("copied_clipboard"), sensitive = true)
+                    }) {
+                        Text(t("pin_copy"), color = palette.blue)
+                    }
+                }
                 }
             }
 
