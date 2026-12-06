@@ -436,4 +436,27 @@ object FileOps {
         synchronized(searchCacheLock) { searchCache[cacheKey] = SearchCacheEntry(arr.toString(), System.currentTimeMillis()) }
         return arr
     }
+
+    fun cleanupOrphanParts(storage: File, olderThanMs: Long = 3_600_000L): Int {
+        var removed = 0
+        val now = System.currentTimeMillis()
+        fun walk(dir: File, depth: Int) {
+            if (depth > 6) return
+            val list = try { dir.listFiles() } catch (_: Exception) { null } ?: return
+            for (f in list) {
+                if (f.isDirectory) {
+                    if (f.name != TRASH_DIR_NAME && f.name != "Android") walk(f, depth + 1)
+                } else if (f.name.startsWith(".airshare_") && f.name.endsWith(".part") && now - f.lastModified() > olderThanMs) {
+                    try {
+                        if (f.delete()) removed++
+                    } catch (e: Exception) {
+                        AppLog.w("FileOps", "cleanupOrphanParts delete failed", e)
+                    }
+                }
+            }
+        }
+        walk(storage, 0)
+        return removed
+    }
 }
+
