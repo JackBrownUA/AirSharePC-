@@ -275,20 +275,25 @@ object FileOps {
                 continue
             }
             var target: File? = null
+            var copyComplete = false
             try {
                 target = SecurityManager.reserveUniqueFile(destDir, src.name)
                 target.delete()
                 if (copyMode) {
                     if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
+                    copyComplete = true
                 } else if (!src.renameTo(target)) {
                     if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
-                    if (!src.deleteRecursively()) throw java.io.IOException("source not removed")
+                    copyComplete = true
+                    if (!src.deleteRecursively()) throw java.io.IOException("copied, but source not fully removed (copy kept)")
+                } else {
+                    copyComplete = true
                 }
                 val newRel = if (cleanDest.isEmpty()) target.name else "$cleanDest/${target.name}"
                 done += rel to newRel
             } catch (e: Exception) {
                 AppLog.w("FileOps", "move/copy failed", e)
-                try { target?.deleteRecursively() } catch (e: Exception) { AppLog.w("FileOps", "cleanup/nomedia failed", e) }
+                if (!copyComplete) try { target?.deleteRecursively() } catch (e: Exception) { AppLog.w("FileOps", "cleanup/nomedia failed", e) }
                 failed += rel to (e.message ?: e.javaClass.simpleName)
             }
         }
