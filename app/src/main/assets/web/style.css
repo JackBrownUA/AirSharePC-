@@ -357,7 +357,7 @@ body.light .header-drop-hint {
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(14px);
   color: #cbd5e1;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
 .tab-btn.active {
   background: linear-gradient(135deg, #38bdf8, #2563eb);
@@ -436,7 +436,7 @@ body.light .select-toolbar {
   cursor: pointer;
   flex-shrink: 0;
   position: relative;
-  transition: all 0.16s ease;
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
 }
 body.light .file-cb {
   background: rgba(255, 255, 255, 0.8);
@@ -476,9 +476,8 @@ body.wide-view .file-list {
   gap: 12px;
   padding: 11px 15px;
   border-radius: 16px;
-  background: rgba(18, 27, 48, 0.64);
+  background: rgba(18, 27, 48, 0.80);
   border: 1px solid rgba(255, 255, 255, 0.11);
-  backdrop-filter: blur(16px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25), inset 0 1px 1px rgba(255, 255, 255, 0.08);
   user-select: none;
   -webkit-user-select: none;
@@ -782,7 +781,6 @@ body.light .breadcrumbs .crumb:hover { color: #2563eb; }
 .cinema-media { width: 100%; max-width: 100%; max-height: 70vh; border-radius: 10px; object-fit: contain; background: #000; }
 /* === Smooth View Transition, Adaptive Skeletons, Cinema Prev/Next & 2-Row Album Bar === */
 .container { transition: max-width 0.38s cubic-bezier(0.22, 1, 0.36, 1); }
-.file-row { will-change: transform; }
 
 .cinema-nav {
   position: absolute; top: 50%; transform: translateY(-50%); z-index: 8;
@@ -966,4 +964,11 @@ body.animating-view .file-row {
 }
 body.light #cinema-card {
   background: rgba(248, 250, 252, 0.96) !important;
+}
+
+/* === Performance (v218) === */
+.file-row { content-visibility: auto; contain-intrinsic-size: auto 58px; }
+.media-card { content-visibility: auto; contain-intrinsic-size: auto 150px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
