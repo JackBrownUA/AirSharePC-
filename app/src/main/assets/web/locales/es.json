@@ -44,7 +44,7 @@
   "help_body": "1. Conecta tu teléfono y tu PC a la misma red Wi-Fi (o activa el Punto de acceso en el teléfono).\n\n2. Pulsa el botón verde «Conectar» para iniciar el servidor local.\n\n3. Copia el enlace o escríbelo manualmente en la barra de direcciones del navegador de tu PC para descargar y subir archivos.\n\n4. En la pestaña «Archivos» elige qué carpeta compartir con el PC, y en «Equipos» puedes desconectar cualquier ordenador al instante.",
   "help_title": "Ayuda y guía",
   "history_cleared": "Historial borrado",
-  "http_warn": "Wi-Fi local • Protegido con PWA y SHA-256",
+  "http_warn": "Red local • HTTP (sin cifrado)",
   "keep_alive": "Funcionar en segundo plano",
   "lang_subtitle": "Selecciona el idioma de la aplicación:",
   "lang_title": "Idioma",
