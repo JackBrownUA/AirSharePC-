@@ -110,7 +110,8 @@ async function pasteClipboardHere() {
     await loadFiles();
   }
 }
-
+  function withRetry(url, n) { return url + (url.indexOf("?") === -1 ? "?" : "&") + "r=" + n; }
+  
   function esc(str) {
     return String(str || "").replace(/[&<>"']/g, (c) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
@@ -364,10 +365,10 @@ if (btnHide) {
       if (state.previewEnabled && !isDir && ["img", "image", "vid", "video"].includes(item.kind)) {
             icon = document.createElement("img");
         icon.className = "file-thumb";
-        icon.loading = "lazy";
+        icon.loading = "lazy"; icon.decoding = "async";
         icon.alt = item.name || "";
         icon.src = "/file/" + encPath(item.rel_path) + "?thumb=1";
-       const thumbUrl = icon.src; let thumbRetries = 0; icon.onerror = () => { if (thumbRetries < 2) { thumbRetries++; setTimeout(() => { icon.src = thumbUrl + "&r=" + thumbRetries; }, thumbRetries * 1000); } else { const fb = document.createElement("div"); fb.className = "file-icon"; fb.innerHTML = fileIconSvg(item.name, isDir, item.kind); icon.replaceWith(fb); } };
+       const thumbUrl = icon.src; let thumbRetries = 0; icon.onerror = () => { if (thumbRetries < 2) { thumbRetries++; setTimeout(() => { icon.src = withRetry(thumbUrl, thumbRetries); }, thumbRetries * 1000); } else { const fb = document.createElement("div"); fb.className = "file-icon"; fb.innerHTML = fileIconSvg(item.name, isDir, item.kind); icon.replaceWith(fb); } };
       } else {
         icon = document.createElement("div");
       icon.className = "file-icon";
@@ -619,10 +620,10 @@ if (btnHide) {
         card.className = "media-card" + (state.selected.has(item.rel_path) ? " selected" : "");
         const thumbUrl = `/media/thumb/${encPath(item.rel_path)}`;
         const rawUrl = `/media/raw/${encPath(item.rel_path)}`;
-        card.innerHTML = `<img loading="lazy" draggable="false" src="${thumbUrl}" alt="${esc(item.name)}">
+        card.innerHTML = `<img loading="lazy" decoding="async" draggable="false" src="${thumbUrl}" alt="${esc(item.name)}">
           ${(item.kind === "vid" || item.kind === "video") ? '<div class="video-badge">▶</div>' : ""}
           <div class="media-meta">${esc(item.name)}</div>`; const cb = document.createElement("input"); cb.type = "checkbox"; cb.className = "file-cb media-cb"; cb.checked = state.selected.has(item.rel_path); cb.addEventListener("click", (ev) => ev.stopPropagation()); cb.addEventListener("change", () => { if (cb.checked) state.selected.add(item.rel_path); else state.selected.delete(item.rel_path); card.classList.toggle("selected", cb.checked); updateSelectionUi(); }); card.prepend(cb);
-         const gImg = card.querySelector("img"); if (gImg) { let gRetries = 0; gImg.onerror = () => { if (gRetries < 2) { gRetries++; setTimeout(() => { gImg.src = thumbUrl + "&r=" + gRetries; }, gRetries === 1 ? 1000 : 2000); } else { const fb = document.createElement("div"); fb.className = "file-icon"; fb.innerHTML = fileIconSvg(item.name, false, item.kind); gImg.replaceWith(fb); } }; }
+         const gImg = card.querySelector("img"); if (gImg) { let gRetries = 0; gImg.onerror = () => { if (gRetries < 2) { gRetries++; setTimeout(() => { gImg.src = withRetry(thumbUrl, gRetries); }, gRetries === 1 ? 1000 : 2000); } else { const fb = document.createElement("div"); fb.className = "file-icon"; fb.innerHTML = fileIconSvg(item.name, false, item.kind); gImg.replaceWith(fb); } }; }
         card.addEventListener("click", () => { const list = state.galleryGroups.flatMap(g => g.items.map(it => { const r = "/media/raw/" + encPath(it.rel_path); return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path }; })); const idx = list.findIndex(m => m.rel_path === item.rel_path); openCinemaList(list, idx >= 0 ? idx : 0); });
         card.addEventListener("contextmenu", (ev) => openCtxMenu(ev, item, { mode: "gallery" })); grid.appendChild(card);
       }
@@ -1171,7 +1172,156 @@ document.addEventListener("click", hideCtxMenu);
 document.addEventListener("contextmenu", (e) => { if (e.target && e.target.closest && e.target.closest(".media-card, .file-row")) e.preventDefault(); }, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hideCtxMenu(); });
 
-function initSkyCanvas() { const c = document.getElementById("skyCanvas"); if (!c) return; const ctx = c.getContext("2d"); let w = 0, h = 0, mx = 0, my = 0; const resize = () => { w = c.width = Math.max(window.innerWidth, 1); h = c.height = Math.max(window.innerHeight, 1); }; resize(); window.addEventListener("resize", resize); window.addEventListener("mousemove", e => { if (!state.parallaxEnabled) return; mx = (e.clientX / Math.max(1, w) - 0.5) * 40; my = (e.clientY / Math.max(1, h) - 0.5) * 40; }); window.addEventListener("deviceorientation", e => { if (!state.parallaxEnabled || e.gamma == null || e.beta == null) return; mx = Math.max(-30, Math.min(30, e.gamma)) * 1.2; my = Math.max(-30, Math.min(30, e.beta - 45)) * 1.2; }); const starColors = ["255,255,255", "200,225,255", "255,235,205", "180,210,255", "255,215,240"]; const stars = Array.from({ length: 260 }, () => ({ x: Math.random(), y: Math.random(), r: Math.random() * 1.7 + 0.4, a: Math.random() * Math.PI * 2, s: Math.random() * 0.025 + 0.008, d: Math.random() * 0.8 + 0.2, col: starColors[Math.floor(Math.random() * starColors.length)] })); const meteors = []; const spawnMeteor = () => { meteors.push({ x: Math.random() * w * 0.8 + w * 0.1, y: Math.random() * h * 0.35, vx: -(Math.random() * 6 + 7), vy: Math.random() * 3 + 3, len: Math.random() * 70 + 60, alpha: 1 }); }; const clouds = Array.from({ length: 11 }, () => ({ x: Math.random(), y: Math.random() * 0.55 + 0.05, sc: Math.random() * 0.7 + 0.6, sp: Math.random() * 0.00018 + 0.00008, d: Math.random() * 0.5 + 0.25 })); const drawCloud = (cx, cy, sc) => { ctx.save(); ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.fillStyle = "rgba(255, 255, 255, 0.72)"; ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.arc(26, -8, 22, 0, Math.PI * 2); ctx.arc(-26, -4, 20, 0, Math.PI * 2); ctx.arc(46, 4, 16, 0, Math.PI * 2); ctx.arc(-44, 6, 15, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }; const frame = () => { if (document.body.classList.contains("animating-view") || document.getElementById("modal-cinema")?.classList.contains("open")) { setTimeout(() => requestAnimationFrame(frame), 150); return; } ctx.clearRect(0, 0, w, h); const isLight = document.documentElement.getAttribute("data-theme") === "light"; if (isLight) { const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "#cfe4ff"); g.addColorStop(1, "#f2f7ff"); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h); for (const cl of clouds) { cl.x = (cl.x + cl.sp) % 1.25; const cx = (cl.x - 0.12) * w - mx * cl.d; const cy = cl.y * h - my * cl.d; drawCloud(cx, cy, cl.sc); } } else { for (const st of stars) { st.a += st.s; const alpha = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(st.a)); const px = ((st.x * w - mx * st.d) % w + w) % w; const py = ((st.y * h - my * st.d) % h + h) % h; ctx.fillStyle = `rgba(${st.col}, ${alpha.toFixed(3)})`; ctx.beginPath(); ctx.arc(px, py, st.r, 0, Math.PI * 2); ctx.fill(); } if (Math.random() < 0.008 && meteors.length < 3) spawnMeteor(); for (let i = meteors.length - 1; i >= 0; i--) { const mt = meteors[i]; const tx = mt.x - mt.vx * (mt.len / 10); const ty = mt.y - mt.vy * (mt.len / 10); const grad = ctx.createLinearGradient(mt.x, mt.y, tx, ty); grad.addColorStop(0, `rgba(255,255,255,${mt.alpha.toFixed(3)})`); grad.addColorStop(1, "rgba(180,220,255,0)"); ctx.strokeStyle = grad; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(mt.x, mt.y); ctx.lineTo(tx, ty); ctx.stroke(); mt.x += mt.vx; mt.y += mt.vy; mt.alpha -= 0.015; if (mt.alpha <= 0) meteors.splice(i, 1); } } requestAnimationFrame(frame); }; requestAnimationFrame(frame); }
+  function initSkyCanvas() {
+    const c = document.getElementById("skyCanvas");
+    if (!c) return;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    let w = 0, h = 0, mx = 0, my = 0;
+    let lightGrad = null;
+    const resize = () => {
+      w = c.width = Math.max(window.innerWidth, 1);
+      h = c.height = Math.max(window.innerHeight, 1);
+      lightGrad = null;
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    window.addEventListener("mousemove", e => {
+      if (!state.parallaxEnabled) return;
+      mx = (e.clientX / Math.max(1, w) - 0.5) * 40;
+      my = (e.clientY / Math.max(1, h) - 0.5) * 40;
+    });
+    window.addEventListener("deviceorientation", e => {
+      if (!state.parallaxEnabled || e.gamma == null || e.beta == null) return;
+      mx = Math.max(-30, Math.min(30, e.gamma)) * 1.2;
+      my = Math.max(-30, Math.min(30, e.beta - 45)) * 1.2;
+    });
+
+    const starColors = ["255,255,255", "200,225,255", "255,235,205", "180,210,255", "255,215,240"];
+    const ALPHA_STEPS = 8, STAR_N = 260, BUCKETS = starColors.length * ALPHA_STEPS;
+    const fillStyles = [];
+    for (let ci = 0; ci < starColors.length; ci++) {
+      for (let ai = 0; ai < ALPHA_STEPS; ai++) fillStyles.push(`rgba(${starColors[ci]}, ${(0.25 + 0.75 * (ai + 0.5) / ALPHA_STEPS).toFixed(3)})`);
+    }
+    const stars = Array.from({ length: STAR_N }, () => ({
+      x: Math.random(), y: Math.random(), r: Math.random() * 1.7 + 0.4, a: Math.random() * Math.PI * 2,
+      s: Math.random() * 0.025 + 0.008, d: Math.random() * 0.8 + 0.2, ci: Math.floor(Math.random() * starColors.length),
+    }));
+    const bucketOf = new Uint8Array(STAR_N), px = new Float32Array(STAR_N), py = new Float32Array(STAR_N);
+    const bucketCount = new Uint16Array(BUCKETS), bucketStart = new Uint16Array(BUCKETS + 1), order = new Uint16Array(STAR_N);
+
+    const meteors = [];
+    const spawnMeteor = () => {
+      meteors.push({ x: Math.random() * w * 0.8 + w * 0.1, y: Math.random() * h * 0.35, vx: -(Math.random() * 6 + 7), vy: Math.random() * 3 + 3, len: Math.random() * 70 + 60, alpha: 1 });
+    };
+
+    const clouds = Array.from({ length: 11 }, () => ({ x: Math.random(), y: Math.random() * 0.55 + 0.05, sc: Math.random() * 0.7 + 0.6, sp: Math.random() * 0.00018 + 0.00008, d: Math.random() * 0.5 + 0.25 }));
+    const SPR_W = 128, SPR_H = 72, SPR_OX = 62, SPR_OY = 36;
+    let sprite = null;
+    const getSprite = () => {
+      if (sprite) return sprite;
+      sprite = document.createElement("canvas");
+      sprite.width = SPR_W; sprite.height = SPR_H;
+      const sctx = sprite.getContext("2d");
+      if (sctx) {
+        sctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+        sctx.beginPath();
+        sctx.arc(SPR_OX, SPR_OY, 28, 0, Math.PI * 2);
+        sctx.arc(SPR_OX + 26, SPR_OY - 8, 22, 0, Math.PI * 2);
+        sctx.arc(SPR_OX - 26, SPR_OY - 4, 20, 0, Math.PI * 2);
+        sctx.arc(SPR_OX + 46, SPR_OY + 4, 16, 0, Math.PI * 2);
+        sctx.arc(SPR_OX - 44, SPR_OY + 6, 15, 0, Math.PI * 2);
+        sctx.fill();
+      }
+      return sprite;
+    };
+
+    const draw = (dt) => {
+      ctx.clearRect(0, 0, w, h);
+      const isLight = document.documentElement.getAttribute("data-theme") === "light";
+      if (isLight) {
+        if (!lightGrad) { lightGrad = ctx.createLinearGradient(0, 0, 0, h); lightGrad.addColorStop(0, "#cfe4ff"); lightGrad.addColorStop(1, "#f2f7ff"); }
+        ctx.fillStyle = lightGrad;
+        ctx.fillRect(0, 0, w, h);
+        const spr = getSprite();
+        for (const cl of clouds) {
+          cl.x = (cl.x + cl.sp * dt) % 1.25;
+          const cx = (cl.x - 0.12) * w - mx * cl.d;
+          const cy = cl.y * h - my * cl.d;
+          ctx.drawImage(spr, cx - SPR_OX * cl.sc, cy - SPR_OY * cl.sc, SPR_W * cl.sc, SPR_H * cl.sc);
+        }
+        return;
+      }
+      bucketCount.fill(0);
+      for (let i = 0; i < STAR_N; i++) {
+        const st = stars[i];
+        st.a += st.s * dt;
+        const alpha = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(st.a));
+        const ai = Math.min(ALPHA_STEPS - 1, ((alpha - 0.25) / 0.75 * ALPHA_STEPS) | 0);
+        const b = st.ci * ALPHA_STEPS + ai;
+        bucketOf[i] = b; bucketCount[b]++;
+        px[i] = ((st.x * w - mx * st.d) % w + w) % w;
+        py[i] = ((st.y * h - my * st.d) % h + h) % h;
+      }
+      bucketStart[0] = 0;
+      for (let b = 0; b < BUCKETS; b++) bucketStart[b + 1] = bucketStart[b] + bucketCount[b];
+      const fillPos = bucketStart.slice(0, BUCKETS);
+      for (let i = 0; i < STAR_N; i++) order[fillPos[bucketOf[i]]++] = i;
+      for (let b = 0; b < BUCKETS; b++) {
+        if (!bucketCount[b]) continue;
+        ctx.fillStyle = fillStyles[b];
+        ctx.beginPath();
+        for (let k = bucketStart[b]; k < bucketStart[b + 1]; k++) {
+          const i = order[k], r = stars[i].r;
+          ctx.moveTo(px[i] + r, py[i]);
+          ctx.arc(px[i], py[i], r, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+      if (Math.random() < 0.008 * dt && meteors.length < 3) spawnMeteor();
+      for (let i = meteors.length - 1; i >= 0; i--) {
+        const mt = meteors[i];
+        const tx = mt.x - mt.vx * (mt.len / 10);
+        const ty = mt.y - mt.vy * (mt.len / 10);
+        const grad = ctx.createLinearGradient(mt.x, mt.y, tx, ty);
+        grad.addColorStop(0, `rgba(255,255,255,${mt.alpha.toFixed(3)})`);
+        grad.addColorStop(1, "rgba(180,220,255,0)");
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(mt.x, mt.y);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        mt.x += mt.vx * dt;
+        mt.y += mt.vy * dt;
+        mt.alpha -= 0.015 * dt;
+        if (mt.alpha <= 0) meteors.splice(i, 1);
+      }
+    };
+
+    let last = 0, scrolling = false, scrollTimer = 0;
+    window.addEventListener("scroll", () => {
+      scrolling = true;
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => { scrolling = false; }, 140);
+    }, { passive: true, capture: true });
+    const reduceMq = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+    const frame = (now) => {
+      if (reduceMq && reduceMq.matches) { draw(0); return; }
+      if (document.hidden) { setTimeout(() => requestAnimationFrame(frame), 500); return; }
+      if (scrolling || document.body.classList.contains("animating-view") || document.getElementById("modal-cinema")?.classList.contains("open")) {
+        setTimeout(() => requestAnimationFrame(frame), 120);
+        return;
+      }
+      const minGap = state.parallaxEnabled ? 33 : 80;
+      if (last && now - last < minGap) { requestAnimationFrame(frame); return; }
+      const dt = last ? Math.min((now - last) / 16.667, 4) : 1;
+      last = now;
+      draw(dt);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
 
   async function showSha(relPath) {
     document.getElementById("sha-title").textContent = t("web_sha_title");
@@ -1497,7 +1647,7 @@ if (hdz) {
         const d = await r.json();
         const reqId = d.cid || d.request_id || d.id;
         if (!reqId) return;
-       if (d.mode === "pairs" && d.target)  toast((t("web_wait_phone") || "Confirm on phone") + " • " + d.target); else toast(t("web_bio_waiting") || "Waiting for host approval...");
+       if (d.target)  toast((t("web_wait_phone") || "Confirm on phone") + " • " + d.target); else toast(t("web_bio_waiting") || "Waiting for host approval...");
         const poll = setInterval(async () => {
           try {
             const sr = await fetch("/auth/status?cid=" + encodeURIComponent(reqId));
