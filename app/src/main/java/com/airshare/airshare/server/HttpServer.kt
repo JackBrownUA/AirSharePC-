@@ -157,6 +157,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             if (b == '\n'.code) break
             if (b != '\r'.code) baos.write(b)
             if (baos.size() > 16384) throw HeaderTooLarge()
+            if (System.nanoTime() > deadlineNs) throw java.net.SocketTimeoutException("header deadline")
             b = ins.read()
         }
         return baos.toString("UTF-8")
@@ -207,7 +208,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         val h = hostHeader?.trim()?.lowercase(Locale.ROOT) ?: return false
         val name = h.substringBefore(':')
         val port = h.substringAfter(':', "").toIntOrNull()
-        if (port != null && port != store.port) return false
+        if (port != null && port != (serverSocket?.localPort ?: store.port)) return false
         return name == "localhost" || Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(name)
     }
 
@@ -232,14 +233,14 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         val ipCount = ipConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
         if (ipCount.incrementAndGet() > 16) {
             ipCount.decrementAndGet()
-            try { sock.close() } catch (_: Exception) {}
+            openSockets.remove(sock); try { sock.close() } catch (_: Exception) {}
             return
         }
         var unauthCount: java.util.concurrent.atomic.AtomicInteger? = ipPreAuthConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
         if (unauthCount!!.incrementAndGet() > 12) {
             unauthCount.decrementAndGet()
             ipCount.decrementAndGet()
-            try { sock.close() } catch (_: Exception) {}
+            openSockets.remove(sock); try { sock.close() } catch (_: Exception) {}
             return
         }
         try {
@@ -766,7 +767,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                     sendJson(out, 400, JSONObject().put("ok", false)); return
                 }
                 val list = store.hiddenItems.toMutableList()
-                if (rootRel in list) list.remove(rootRel) else list.add(rootRel)
+                val legacyName = File(storage, relActive).name; val legacyHit = list.contains(relActive) || list.contains(legacyName); if (rootRel in list || legacyHit) { list.remove(rootRel); list.remove(relActive); list.remove(legacyName) } else { list.add(rootRel) }
                 store.hiddenItems = list
                 FileOps.invalidateRecentCache()
                 sendJson(out, 200, JSONObject().put("ok", true))
@@ -1046,7 +1047,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
     private fun streamZipEntries(out: OutputStream, zipName: String, entries: List<Pair<File, String>>) {
         val total = entries.sumOf { it.first.length() }
         if (total >= 0xFFFF_FFFFL) {
-            sendJson(out, 413, JSONObject().put("error", "Archive is larger than 4 GB. Download files separately."))
+            sendJson(out, 413, JSONObject().put("error", AppI18n.tr(context, "web_zip_too_big", store.language)))
             return
         }
         val head = StringBuilder()
@@ -1083,8 +1084,8 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                             }
                             zos.closeEntry()
                         }
-                    } catch (e: java.util.zip.ZipException) {
-                        AppLog.w("Zip", "skip entry", e)
+                    } catch (e: ClientGoneException) { throw e } catch (e: java.io.IOException) {
+                        AppLog.w("Zip", "skip entry ext=${file.extension}", e); try { zos.closeEntry() } catch (_: Exception) {}
                     }
                 }
             }
