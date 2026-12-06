@@ -44,7 +44,7 @@
   "help_body": "1. Connect your phone and PC to the same Wi-Fi network (or enable Wi-Fi Hotspot on your phone).\n\n2. Tap the green «Connect» button to start the local file server.\n\n3. Copy the link below the button or type it manually into your PC browser address bar to download and upload files.\n\n4. In the «Files» tab, choose which folder to share with your PC, and in «Devices» you can disconnect any computer at any time.",
   "help_title": "Help & Guide",
   "history_cleared": "History cleared",
-  "http_warn": "Local Wi-Fi • PWA & SHA-256 protected",
+  "http_warn": "Local network • HTTP (not encrypted)",
   "keep_alive": "Run in background",
   "lang_subtitle": "Select interface language:",
   "lang_title": "Language",
