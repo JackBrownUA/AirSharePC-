@@ -1,0 +1,1 @@
+Sign-in security upgrades: device-based trust, stricter file access rules, safer uploads and ZIP downloads, smoother animations, and stability fixes.
