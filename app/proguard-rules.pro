@@ -1,3 +1,5 @@
-# Keep AirShare PC classes and models
--keep class com.airshare.airshare.** { *; }
+# Preserve stack trace line numbers for crash diagnostics
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 -dontwarn kotlin.**
+-dontwarn org.json.**
