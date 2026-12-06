@@ -196,7 +196,20 @@ class SettingsStore(private val context: Context) {
         val hashes = ids.mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() }?.let(::sha256Hex) }.toSet()
         if (hashes.isNotEmpty()) trustedDevices = trustedDevices - hashes
     }
-
+   
+    fun trustDevices(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val cur = trustedDevices.toMutableSet()
+        var changed = false
+        for (raw in ids) {
+            val clean = raw.trim()
+            if (com.airshare.airshare.server.SecurityManager.isValidDeviceId(clean)) {
+                if (cur.add(sha256Hex(clean))) changed = true
+            }
+        }
+        if (changed) trustedDevices = cur
+    }
+    
     fun renameEntryPrefix(oldRel: String, newRel: String) {
         val oldClean = oldRel.replace("\\", "/").trim('/')
         val newClean = newRel.replace("\\", "/").trim('/')
