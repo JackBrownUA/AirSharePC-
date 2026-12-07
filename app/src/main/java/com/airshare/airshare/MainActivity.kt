@@ -124,7 +124,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         AppState.isActivityInForeground = true
-            resumeTick.intValue++
+        resumeTick.intValue++
     }
 
     override fun onPause() {
@@ -670,8 +670,8 @@ class MainActivity : FragmentActivity() {
                        if (ch.action == "role_select") {
                         SecurityManager.removeSessionsForIp(ch.ip)
                         com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
-                    } else SecurityManager.registerChallengeRejection(ch.ip) 
-                        AppState.setPendingChallenge(null)
+                    } else { SecurityManager.registerChallengeRejection(ch.ip)  }
+                    AppState.setPendingChallenge(null)
                     },
                     onCancel = {
                         SecurityManager.resolveChallenge(cid = ch.id, approve = false, cancelled = true)
@@ -767,7 +767,7 @@ class MainActivity : FragmentActivity() {
                                             onClick = {
                                                 SecurityManager.setIpTrusted(cleanIp, !isTrusted)
                                                 if (isTrusted) store.revokeDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
-                            else store.trustDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
+                                                else { store.trustDevices(SecurityManager.getDeviceIdsForIp(cleanIp)) }
                                                 AppState.bumpDevices()
                                             },
                                             label = { Text(if (isTrusted) t("btn_trust") else t("btn_guest"), fontSize = 11.sp) },
@@ -776,10 +776,10 @@ class MainActivity : FragmentActivity() {
                                             onClick = {
                                                 SecurityManager.setIpDisconnected(cleanIp, !isDisc)
                                                if (!isDisc) {
-                                store.revokeDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
-                                SecurityManager.removeSessionsForIp(cleanIp)
-                                            com.airshare.airshare.server.HttpServer.closeSocketsForIp(cleanIp)
-                            }
+                                                      store.revokeDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
+                                                    SecurityManager.removeSessionsForIp(cleanIp)
+                                                    com.airshare.airshare.server.HttpServer.closeSocketsForIp(cleanIp)
+                                        }                
                                                 AppState.bumpDevices()
                                             },
                                         ) {
@@ -885,7 +885,7 @@ class MainActivity : FragmentActivity() {
 
             if (showSecurityModal) {
                 var pinInput by remember { mutableStateOf(currentPin) }
-            var pinError by remember { mutableStateOf<String?>(null) }
+                var pinError by remember { mutableStateOf<String?>(null) }
                 OriginalModalDialog(
                     palette = palette,
                     title = t("pin_title"),
