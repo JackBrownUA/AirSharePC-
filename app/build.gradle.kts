@@ -63,6 +63,10 @@ android {
         compose = true
         buildConfig = true
     }
+    lint {
+        textReport = true
+        textOutput = file("stdout")
+    }
 }
 
 dependencies {
