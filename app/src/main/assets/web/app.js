@@ -104,7 +104,14 @@ async function pasteClipboardHere() {
   const clip = state.clipboard;
   if (!clip) return;
   const res = await apiOp(clip.mode, { paths: clip.paths, dest_dir: state.relDir });
-  iif (res && Array.isArray(res.failed) && res.failed.length { const okN = Array.isArray(res.done) ? res.done.length : 0; toast(`${okN} OK, ${res.failed.length} failed`); if (okN > 0) { clearClipboard(); await loadFiles(); } } else i> 0) f (res && res.ok !== false) {
+  if (res && Array.isArray(res.failed) && res.failed.length > 0) {
+    const okN = Array.isArray(res.done) ? res.done.length : 0;
+    toast(`${okN} OK, ${res.failed.length} failed`);
+    if (okN > 0) {
+      clearClipboard();
+      await loadFiles();
+    }
+    } else if (res && res.ok !== false) {
     toast(t(clip.mode === "copy" ? "web_copied" : "web_moved"));
     clearClipboard();
     await loadFiles();
