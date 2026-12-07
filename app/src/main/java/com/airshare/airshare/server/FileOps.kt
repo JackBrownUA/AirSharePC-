@@ -398,7 +398,7 @@ object FileOps {
         val skip = setOf(".thumbnails", ".trash", ".Trashes", TRASH_DIR_NAME)
       val deadlineNs = System.nanoTime() + 3_000_000_000L
         fun walk(dir: File, relPrefix: String, depth: Int) {
-           if (arr.length() >= 5000 || System.nanoTime() > deadlineNs) return
+            if (arr.length() >= 5000 || System.nanoTime() > deadlineNs) { return }
             if (depth > 8) return
             val files = dir.listFiles() ?: return
             for (f in files) {
