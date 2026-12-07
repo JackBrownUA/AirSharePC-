@@ -60,6 +60,8 @@ jobs:
         continue-on-error: true
       - name: Run Unit Tests
         run: gradle testDebugUnitTest --stacktrace
+      - name: Run Android Lint
+        run: gradle lintDebug --stacktrace
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
