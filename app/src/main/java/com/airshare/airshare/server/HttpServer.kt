@@ -304,7 +304,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 }
             }
 
-             if (!isAllowedHost(headers["host"])) { sendText(out, 421, "Misdirected Request", "Bad host"); return }
+                if (!isAllowedHost(headers["host"])) { sendText(out, 421, "Misdirected Request", "Bad host"); return }
                 if (!SettingsStore.isPrivateLanIp(ip) && ip != "127.0.0.1" && ip != "::1") {
                 sendText(out, 403, "Forbidden", "Local network only")
                 return
@@ -544,7 +544,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
     }
     
     private fun notifyClientIfNew(ip: String, ua: String) {
-         if (!SecurityManager.markIpNotified(ip)) return
+            if (!SecurityManager.markIpNotified(ip)) { return }
             val osName = detectDeviceLabel(ua)
         store.addRecentIp("$osName • $ip")
         AppState.bumpDevices()
