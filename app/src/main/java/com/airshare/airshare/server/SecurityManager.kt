@@ -348,7 +348,7 @@ object SecurityManager {
         if (biometricOk || pairOk) {
             ch.status = "approved"
             ch.trusted = trusted
-                sessions.values.filter { it.ip == ch.ip }.forEach { it.trusted = trusted }
+            sessions.values.filter { it.ip == ch.ip }.forEach { it.trusted = trusted }
                 return true to "approved"
         }
         ch.status = "denied"
