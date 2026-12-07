@@ -75,8 +75,24 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         private const val MAX_UPLOAD_BYTES = 64L * 1024 * 1024 * 1024
         private const val STREAM_BUF = 256 * 1024
         private const val ITEMS_PER_PAGE = 300
-    }
-
+        private val liveSocketsByIp = ConcurrentHashMap<String, MutableSet<Socket>>()
+        fun registerSocket(ip: String, sock: Socket) {
+            liveSocketsByIp.computeIfAbsent(ip) { java.util.Collections.newSetFromMap(ConcurrentHashMap()) }.add(sock)
+        }
+        fun unregisterSocket(ip: String, sock: Socket) {
+            val set = liveSocketsByIp[ip] ?: return
+            set.remove(sock)
+            if (set.isEmpty()) liveSocketsByIp.remove(ip, set)
+        }
+        fun closeSocketsForIp(ip: String) {
+            val set = liveSocketsByIp.remove(ip) ?: return
+            for (s in set.toList()) {
+                try { s.close() } catch (e: Exception) { AppLog.w("HttpServer", "close ip socket failed", e) }
+            }
+        }
+        }
+        private fun closeQuietly(c: java.io.Closeable?) { try { c?.close() } catch (e: Exception) { AppLog.w("HttpServer", "close failed", e) } }
+    
     fun touchActivity() {
         lastActivityMs.set(System.currentTimeMillis())
     }
@@ -117,9 +133,9 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                     openSockets.add(sock)
                             pool?.execute { handleClient(sock) }
                         } catch (_: java.util.concurrent.RejectedExecutionException) {
-                    try { sock.getOutputStream().write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray()) } catch (_: Exception) {}
+                    try { sock.getOutputStream().write("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray()) } catch (e: Exception) { AppLog.w("HttpServer", "cleanup", e) }
                     openSockets.remove(sock)
-                            try { sock.close() } catch (_: Exception) {}
+                            closeQuietly(sock)
                         }
                     } catch (_: Exception) {
                         if (!running) break
@@ -140,14 +156,16 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
 
     fun stop() {
         running = false
-        try { serverSocket?.close() } catch (_: Exception) {}
+        closeQuietly(serverSocket)
         serverSocket = null
-        try { pool?.shutdownNow() } catch (_: Exception) {}
+        try { pool?.shutdownNow() } catch (e: Exception) { AppLog.w("HttpServer", "cleanup", e) }
         pool = null
         acceptThread = null
         openSockets.toList().forEach { try { it.close() } catch (e: Exception) { AppLog.w("HttpServer", "close socket", e) } }
         openSockets.clear()
+        liveSocketsByIp.clear()
     }
+    
 
     private fun readLine(ins: InputStream, deadlineNs: Long): String? {
         val baos = ByteArrayOutputStream(128)
@@ -228,21 +246,23 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
     }
 
     private fun handleClient(sock: Socket) {
-        try { sock.soTimeout = 10_000 } catch (_: Exception) {}
+        try { sock.soTimeout = 10_000 } catch (e: Exception) { AppLog.w("HttpServer", "cleanup", e) }
+       
         val ip = sock.inetAddress?.hostAddress?.substringBefore("%") ?: "unknown"
         val ipCount = ipConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
         if (ipCount.incrementAndGet() > 16) {
             ipCount.decrementAndGet()
-            openSockets.remove(sock); try { sock.close() } catch (_: Exception) {}
+            openSockets.remove(sock); closeQuietly(sock)
             return
         }
         var unauthCount: java.util.concurrent.atomic.AtomicInteger? = ipPreAuthConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
         if (unauthCount!!.incrementAndGet() > 12) {
             unauthCount.decrementAndGet()
             ipCount.decrementAndGet()
-            openSockets.remove(sock); try { sock.close() } catch (_: Exception) {}
+            openSockets.remove(sock); closeQuietly(sock)
             return
         }
+        registerSocket(ip, sock)
         try {
             val ins = BufferedInputStream(sock.getInputStream(), 65536)
             val out = BufferedOutputStream(sock.getOutputStream(), 65536)
@@ -494,11 +514,12 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 }
                 else -> sendText(out, 404, "Not Found", "Not Found")
             }
-        } catch (_: HeaderTooLarge) { try { sendText(BufferedOutputStream(sock.getOutputStream()), 431, "Request Header Fields Too Large", "Header too large") } catch (_: Exception) {} } catch (_: PayloadTooLarge) { try { sendText(BufferedOutputStream(sock.getOutputStream()), 413, "Payload Too Large", "Payload too large") } catch (_: Exception) {} } catch (e: Exception) { AppLog.w("HttpServer", "request failed", e)
+        } catch (_: HeaderTooLarge) { try { sendText(BufferedOutputStream(sock.getOutputStream()), 431, "Request Header Fields Too Large", "Header too large") } catch (e: Exception) { AppLog.w("HttpServer", "cleanup", e) } } catch (_: PayloadTooLarge) { try { sendText(BufferedOutputStream(sock.getOutputStream()), 413, "Payload Too Large", "Payload too large") } catch (e: Exception) { AppLog.w("HttpServer", "cleanup", e) } } catch (e: Exception) { AppLog.w("HttpServer", "request failed", e)
         } finally {
+            unregisterSocket(ip, sock)
             openSockets.remove(sock); unauthCount?.let { if (it.decrementAndGet() <= 0) ipPreAuthConnections.remove(ip, it) }
             if (ipCount.decrementAndGet() <= 0) ipConnections.remove(ip, ipCount)
-            try { sock.close() } catch (_: Exception) {}
+            closeQuietly(sock)
         }
     }
 
@@ -1085,7 +1106,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                             zos.closeEntry()
                         }
                     } catch (e: ClientGoneException) { throw e } catch (e: java.io.IOException) {
-                        AppLog.w("Zip", "skip entry ext=${file.extension}", e); try { zos.closeEntry() } catch (_: Exception) {}
+                        AppLog.w("Zip", "skip entry ext=${file.extension}", e); try { zos.closeEntry() } catch (e: Exception) { AppLog.w("HttpServer", "cleanup", e) }
                     }
                 }
             }
