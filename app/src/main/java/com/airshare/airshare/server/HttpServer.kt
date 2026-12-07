@@ -222,7 +222,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         return if (off == len) out else out.copyOf(off)
     }
 
-    private fun (hostHeader: String?): Boolean {
+    private fun isAllowedHost(hostHeader: String?): Boolean {
         val h = hostHeader?.trim()?.lowercase(Locale.ROOT) ?: return false
         val name = h.substringBefore(':')
         val port = h.substringAfter(':', "").toIntOrNull()
