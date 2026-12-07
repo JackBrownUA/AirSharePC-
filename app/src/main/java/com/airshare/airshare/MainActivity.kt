@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -536,16 +538,22 @@ class MainActivity : FragmentActivity() {
                     snackbarHost = { SnackbarHost(snackbar) },
                     containerColor = palette.bg,
                 ) { padding ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(palette.bg)
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
-                            .padding(padding)
-                            .padding(horizontal = 18.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.bg)
+                    .padding(padding),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                val compactHeight = maxHeight < 620.dp
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .then(if (compactHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier.fillMaxHeight())
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                         OriginalHeader(
                             deviceName = devName,
                             serverRunning = serverRunning,
@@ -571,7 +579,7 @@ class MainActivity : FragmentActivity() {
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(Icons.Default.Warning, contentDescription = null, tint = palette.amber, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Warning, contentDescription = t("perm_needed"), tint = palette.amber, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(t("perm_needed"), color = palette.text, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
                                     Spacer(Modifier.width(6.dp))
@@ -581,7 +589,7 @@ class MainActivity : FragmentActivity() {
                         }
 
                         RadarHeroCard(
-                            modifier = Modifier.weight(0.50f),
+                            modifier = if (compactHeight) Modifier.fillMaxWidth().height(260.dp) else Modifier.weight(0.50f),
                             palette = palette,
                             serverRunning = serverRunning,
                             buttonLabel = if (serverRunning) t("disconnect") else t("connect"),
@@ -612,7 +620,7 @@ class MainActivity : FragmentActivity() {
                         )
 
                         RecentTransfersCard(
-                            modifier = Modifier.weight(0.32f),
+                            modifier = if (compactHeight) Modifier.fillMaxWidth().height(170.dp) else Modifier.weight(0.32f),
                             palette = palette,
                             progress = transferProgress,
                             history = history,
@@ -633,6 +641,7 @@ class MainActivity : FragmentActivity() {
                             onSettings = { scope.launch { drawerState.open() } },
                         )
                     }
+            }
                 }
             }
 
@@ -658,7 +667,10 @@ class MainActivity : FragmentActivity() {
                     },
                     onDeny = {
                         SecurityManager.resolveChallenge(cid = ch.id, approve = false)
-                        if (ch.action == "role_select") SecurityManager.removeSessionsForIp(ch.ip) else SecurityManager.registerChallengeRejection(ch.ip)
+                       if (ch.action == "role_select") {
+                        SecurityManager.removeSessionsForIp(ch.ip)
+                        com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
+                    } else SecurityManager.registerChallengeRejection(ch.ip) 
                         AppState.setPendingChallenge(null)
                     },
                     onCancel = {
@@ -766,6 +778,7 @@ class MainActivity : FragmentActivity() {
                                                if (!isDisc) {
                                 store.revokeDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
                                 SecurityManager.removeSessionsForIp(cleanIp)
+                                            com.airshare.airshare.server.HttpServer.closeSocketsForIp(cleanIp)
                             }
                                                 AppState.bumpDevices()
                                             },
