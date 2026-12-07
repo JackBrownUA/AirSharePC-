@@ -104,7 +104,7 @@ async function pasteClipboardHere() {
   const clip = state.clipboard;
   if (!clip) return;
   const res = await apiOp(clip.mode, { paths: clip.paths, dest_dir: state.relDir });
-  if (res && res.ok !== false) {
+  iif (res && Array.isArray(res.failed) && res.failed.length { const okN = Array.isArray(res.done) ? res.done.length : 0; toast(`${okN} OK, ${res.failed.length} failed`); if (okN > 0) { clearClipboard(); await loadFiles(); } } else i> 0) f (res && res.ok !== false) {
     toast(t(clip.mode === "copy" ? "web_copied" : "web_moved"));
     clearClipboard();
     await loadFiles();
@@ -1030,7 +1030,7 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
       if (controls) controls.style.display = "none";
     m.id = "mainVideo"; m.preload = "auto"; m.addEventListener("error", () => {
         toast("Video codec/stream error - try Download");
-        body.innerHTML = `<div class="cinema-error-box"><p>Video codec/stream error - try Download</p><a class="btn primary" href="${dlUrl}" download>Download</a></div>`;
+        body.innerHTML = `<div class="cinema-error-box"><p>Video codec/stream error - try Download</p><a class="btn primary" href="${esc(dlUrl)}" download>${esc(t("web_ctx_download") || "Download")}</a></div>`;
       }); m.src = previewUrl;
     _cinemaMediaEl = m;
     body.appendChild(m); m.play().catch(() => {}); if (isVid) { const pipBtn = document.getElementById("c-pip"); if (pipBtn) { pipBtn.style.display = document.pictureInPictureEnabled ? "" : "none"; pipBtn.onclick = async () => { if (m.readyState < 1) { toast("Video is loading..."); return; } try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else if (m.requestPictureInPicture) await m.requestPictureInPicture(); } catch (e) { toast("PiP error: " + (e && e.message ? e.message : e)); } }; } const miniBtn = document.getElementById("c-mini"); const cardEl = document.getElementById("cinema-card"); if (miniBtn && cardEl) { cardEl.classList.remove("mini-mode"); miniBtn.onclick = () => cardEl.classList.toggle("mini-mode"); } const resBox = document.getElementById("cinema-resume"); const resTxt = document.getElementById("c-resume-text"); const resBtn = document.getElementById("c-resume-btn"); const posKey = "airshare_pos_" + title; if (resBox) resBox.style.display = "none"; let savedPos = 0; try { savedPos = parseFloat(localStorage.getItem(posKey) || "0"); } catch (_) {} if (savedPos > 5 && resBox && resTxt && resBtn) { const mm = Math.floor(savedPos / 60), ss = String(Math.floor(savedPos % 60)).padStart(2, "0"); resTxt.textContent = mm + ":" + ss; resBox.style.display = "flex"; resBtn.onclick = () => { m.currentTime = savedPos; resBox.style.display = "none"; }; } m.addEventListener("timeupdate", () => { if (m.currentTime > 5) try { localStorage.setItem(posKey, String(Math.floor(m.currentTime))); } catch (_) {} }); }
@@ -1648,20 +1648,20 @@ if (hdz) {
         const reqId = d.cid || d.request_id || d.id;
         if (!reqId) return;
        if (d.target)  toast((t("web_wait_phone") || "Confirm on phone") + " • " + d.target); else toast(t("web_bio_waiting") || "Waiting for host approval...");
-        const poll = setInterval(async () => {
+        if (state.upgradePoll) { clearInterval(state.upgradePoll); state.upgradePoll = null; } const poll = setInterval(async () => {
           try {
             const sr = await fetch("/auth/status?cid=" + encodeURIComponent(reqId));
-            if (!sr.ok) { clearInterval(poll); return; }
+            if (!sr.ok) { clearInterval(poll); state.upgradePoll = null; return; }
             const sd = await sr.json();
             if (sd.status === "approved") {
-              clearInterval(poll);
+              clearInterval(poll); state.upgradePoll = null;
               const cr = await fetch("/auth/claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid: reqId }) }); if (cr.ok) window.location.href = "/"; else toast("Session claim failed");
             } else if (sd.status === "denied" || sd.status === "expired" || sd.status === "cancelled") {
-              clearInterval(poll);
+              clearInterval(poll); state.upgradePoll = null;
               toast(sd.status);
             }
-          } catch (_) { clearInterval(poll); }
-        }, 1000);
+          } catch (_) { clearInterval(poll); state.upgradePoll = null; }
+        }, 1000); state.upgradePoll = poll;
       }
     });
   }
