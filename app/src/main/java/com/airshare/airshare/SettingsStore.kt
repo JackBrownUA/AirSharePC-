@@ -167,7 +167,7 @@ class SettingsStore(private val context: Context) {
 
     var hiddenAlbums: List<String>
         get() = readStringList("hidden_albums", emptyList())
-        set(value) = writeStringList("hidden_albums", value.distinct().take(100))
+        set(value) = writeStringList("hidden_albums", value.distinct().takeLast(100))
 
     var trustedDevices: Set<String>
         get() = readStringList("trusted_devices_sha", emptyList()).toSet()
@@ -323,7 +323,15 @@ class SettingsStore(private val context: Context) {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager()
         } else {
-            true
+            val readOk = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.READ_EXTERNAL_STORAGE,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val writeOk = androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            readOk && writeOk
         }
     }
 
