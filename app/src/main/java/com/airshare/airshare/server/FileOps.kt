@@ -402,7 +402,7 @@ object FileOps {
             if (depth > 8) return
             val files = dir.listFiles() ?: return
             for (f in files) {
-              if (arr.length() >= 5000 || System.nanoTime() > deadlineNs) return
+                if (arr.length() >= 5000 || System.nanoTime() > deadlineNs) return
                 val n = f.name
                 if (isInternalHidden(n) || n in skip) continue
                 val rel = if (relPrefix.isEmpty()) n else "$relPrefix/$n"
