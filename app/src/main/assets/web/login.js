@@ -150,7 +150,10 @@
       });
       const data = await r.json();
       if (!r.ok) {
-        setStatus(data.error || "Error", true);
+        const msg = (r.status === 429 && data.retry_after)
+          ? t("web_rate_limit", { sec: data.retry_after })
+          : (data.error || "Error");
+        setStatus(msg, true);
         return;
       }
       activeCid = data.cid; 
