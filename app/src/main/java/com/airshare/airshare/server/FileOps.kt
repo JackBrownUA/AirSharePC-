@@ -236,6 +236,28 @@ object FileOps {
         }
     }
 
+    fun notifyMediaScannerAndWait(context: Context, paths: List<String>, timeoutMs: Long = 2000L) {
+        if (paths.isEmpty()) return
+        try {
+            val files = paths.flatMap { p ->
+                val f = File(p)
+                if (f.isDirectory) {
+                    f.walkTopDown().filter { it.isFile }.take(500).map { it.absolutePath }.toList()
+                } else {
+                    listOf(p)
+                }
+            }.distinct()
+            if (files.isEmpty()) return
+            val latch = java.util.concurrent.CountDownLatch(files.size)
+            MediaScannerConnection.scanFile(context.applicationContext, files.toTypedArray(), null) { _, _ ->
+                latch.countDown()
+            }
+            latch.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (e: Exception) {
+            AppLog.w("FileOps", "MediaScannerConnection.scanFile wait failed", e)
+        }
+    }
+
     fun renameItem(storage: File, relPath: String, newName: String): Pair<Boolean, String> {
         val rel = cleanRel(relPath)
         val cleanNew = File(newName.replace("\u0000", "").trim()).name
@@ -279,11 +301,24 @@ object FileOps {
             try {
                 target = SecurityManager.reserveUniqueFile(destDir, src.name)
                 target.delete()
+                fun preserveMtimes(sRoot: File, dRoot: File) {
+                    try {
+                        sRoot.walkTopDown().forEach { s ->
+                            val relP = s.relativeTo(sRoot).path
+                            val d = if (relP.isEmpty()) dRoot else File(dRoot, relP)
+                            if (d.exists()) d.setLastModified(s.lastModified())
+                        }
+                    } catch (e: Exception) {
+                        AppLog.w("FileOps", "preserveMtimes failed", e)
+                    }
+                }
                 if (copyMode) {
                     if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
+                    preserveMtimes(src, target)
                     copyComplete = true
                 } else if (!src.renameTo(target)) {
                     if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
+                    preserveMtimes(src, target)
                     copyComplete = true
                     if (!src.deleteRecursively()) throw java.io.IOException("copied, but source not fully removed (copy kept)")
                 } else {
