@@ -333,6 +333,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                     }
                 }
             }
+            if (method == "GET" && path == "/favicon.ico") { serveAsset(out, "favicon.png"); return }
 
             if (method == "GET" && path.startsWith("/assets/")) {
                 serveAsset(out, path.removePrefix("/assets/"))
@@ -1123,6 +1124,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             clean.endsWith(".js") -> "application/javascript; charset=utf-8"
             clean.endsWith(".json") -> "application/json; charset=utf-8"
             clean.endsWith(".html") -> "text/html; charset=utf-8"
+            clean.endsWith(".png") -> "image/png"
             else -> "application/octet-stream"
         }
         try {
