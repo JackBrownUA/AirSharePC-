@@ -28,10 +28,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -147,6 +145,28 @@ class MainActivity : FragmentActivity() {
             permLauncher.launch(missing.toTypedArray())
         }
     }
+    private fun hasNotificationPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            } else {
+            true
+}
+}
+
+private fun openNotificationSettings() {
+try {
+val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+}
+startActivity(intent)
+} catch (e: Exception) {
+AppLog.w("MainActivity", "openNotificationSettings failed", e)
+val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+data = Uri.parse("package:$packageName")
+}
+startActivity(fallback)
+}
+}
 
     private fun openAllFilesPermissionSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -184,7 +204,10 @@ class MainActivity : FragmentActivity() {
                         trusted = trusted,
                         biometricOk = true,
                     )
-                    if (ok && trusted) store.trustDevice(challenge.deviceId)
+                    if (ok && trusted) {
+                        store.trustDevice(challenge.deviceId)
+                        if (challenge.clientFp.isNotBlank()) store.trustClient(challenge.clientFp)
+                    }
                     AppState.setPendingChallenge(null)
                     AppState.bumpDevices()
                 }
@@ -296,9 +319,11 @@ class MainActivity : FragmentActivity() {
         val storageStats = remember(serverRunning, history.size) { store.getStorageStats() }
         val devName = remember { store.getDeviceName() }
         var hasFullPerm by remember { mutableStateOf(store.hasFullStoragePermission()) }
+                var hasNotifPerm by remember { mutableStateOf(hasNotificationPermission()) }
         val rTick by resumeTick
         LaunchedEffect(rTick) {
             hasFullPerm = store.hasFullStoragePermission()
+                    hasNotifPerm = hasNotificationPermission()
             wifiIp = store.getWifiIp()
         }
         
@@ -586,6 +611,27 @@ class MainActivity : FragmentActivity() {
                                     Text(t("perm_grant"), color = palette.amber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
+                        if (!hasNotifPerm) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.blue.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, palette.blue.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { openNotificationSettings() },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Default.Warning, contentDescription = t("notif_perm_needed"), tint = palette.blue, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(t("notif_perm_needed"), color = palette.text, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(t("perm_grant"), color = palette.blue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                         }
 
                         RadarHeroCard(
@@ -660,7 +706,10 @@ class MainActivity : FragmentActivity() {
                             approve = true,
                             trusted = trusted,
                         )
-                        if (ok && trusted) store.trustDevice(ch.deviceId)
+                        if (ok && trusted){
+                         store.trustDevice(ch.deviceId)
+                        if (ch.clientFp.isNotBlank()) store.trustClient(ch.clientFp)
+                        }
                         AppState.setPendingChallenge(null)
                         if (!ok && status == "mismatch") SecurityManager.registerAuthFailure(ch.ip)
                         AppState.bumpDevices()
@@ -765,19 +814,28 @@ class MainActivity : FragmentActivity() {
                                         FilterChip(
                                             selected = isTrusted,
                                             onClick = {
+                                                val devIds = SecurityManager.getDeviceIdsForIp(cleanIp)
+                                                val fps = SecurityManager.getClientFpsForIp(cleanIp)
                                                 SecurityManager.setIpTrusted(cleanIp, !isTrusted)
-                                                if (isTrusted) store.revokeDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
-                                                else { store.trustDevices(SecurityManager.getDeviceIdsForIp(cleanIp)) }
+                                                if (isTrusted) {
+                                                    store.revokeDevices(devIds)
+                                                    store.revokeClients(fps)
+                                                } else {
+                                                    store.trustDevices(devIds)
+                                                    store.trustClients(fps)
+                                                }
                                                 AppState.bumpDevices()
                                             },
                                             label = { Text(if (isTrusted) t("btn_trust") else t("btn_guest"), fontSize = 11.sp) },
                                         )
                                         OutlinedButton(
                                             onClick = {
+                                                val deviceIds = SecurityManager.getDeviceIdsForIp(cleanIp)
+                                                val clientFps = SecurityManager.getClientFpsForIp(cleanIp)
                                                 SecurityManager.setIpDisconnected(cleanIp, !isDisc)
                                                if (!isDisc) {
-                                                      store.revokeDevices(SecurityManager.getDeviceIdsForIp(cleanIp))
-                                                    SecurityManager.removeSessionsForIp(cleanIp)
+                                                    store.revokeDevices(deviceIds)
+                                                    store.revokeClients(clientFps)
                                                     com.airshare.airshare.server.HttpServer.closeSocketsForIp(cleanIp)
                                         }                
                                                 AppState.bumpDevices()
