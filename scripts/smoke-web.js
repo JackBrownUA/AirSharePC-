@@ -40,5 +40,6 @@ vm.runInContext(src, sandbox, { filename: "app.js" });
 
 if (!onReady) { console.error("FAIL: DOMContentLoaded handler not registered"); process.exit(1); }
 try { onReady(); } catch (e) { console.error("FAIL: init handler threw ->", e.name + ": " + e.message); process.exit(1); }
-if (!fetched.some((u) => u.startsWith("/api/list"))) { console.error("FAIL: /api/list was not requested, got:", fetched); process.exit(1); }
-console.log("OK: web UI init reached /api/list");
+if (!fetched.some((u) => u.startsWith("/api/list") && u.includes("sort=date") && u.includes("order=desc"))) { console.error("FAIL: /api/list did not default to sort=date&order=desc, got:", fetched); process.exit(1); }
+if (src.includes("/api/role") || src.includes("upgrade_trusted")) { console.error("FAIL: legacy role-change code still present in app.js"); process.exit(1); }
+console.log("OK: web UI init reached /api/list with sort=date&order=desc");
