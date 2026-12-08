@@ -20,6 +20,7 @@
     trusted: false,
     showHidden: false,
     activeFolder: "downloads",
+    activePrefix: "",
     selected: new Set(),
     galleryAlbum: "",
     galleryOffset: 0,
@@ -84,15 +85,37 @@ function clearClipboard() {
   updateClipboardUi();
 }
 
+function toRootRel(rel) {
+  const p = state.activePrefix || "";
+  const r = String(rel || "").replace(/^\/+|\/+$/g, "");
+  return p ? (r ? p + "/" + r : p) : r;
+}
+
+function selectionToRoot(paths) {
+  return state.tab === "gallery" ? paths : paths.map(toRootRel);
+}
+
+function pasteTarget() {
+  if (state.tab === "files") return { ok: true, dir: toRootRel(state.relDir) };
+  if (state.tab === "gallery" && state.galleryAlbum) {
+    const alb = (state.galleryAlbums || []).find(a => a.name === state.galleryAlbum);
+    if (alb && alb.dir) return { ok: true, dir: alb.dir };
+  }
+  return { ok: false, dir: "" };
+}
+  
 function updateClipboardUi() {
   const btnPaste = document.getElementById("btn-paste");
   const btnCancel = document.getElementById("btn-cancel-clip");
-  const show = !!(state.trusted && state.tab === "files" && state.clipboard);
+  const show = !!(state.trusted && state.clipboard && (state.tab === "files" || state.tab === "gallery"));
+  const target = pasteTarget();
   if (btnPaste) {
     btnPaste.style.display = show ? "inline-flex" : "none";
     if (show) {
       const clip = state.clipboard;
       btnPaste.textContent = "📥 " + t(clip.mode === "copy" ? "web_copy_here" : "web_move_here") + " (" + clip.paths.length + ")";
+      btnPaste.disabled = !target.ok;
+      btnPaste.title = target.ok ? "" : t("web_pick_album");
     }
   }
   if (btnCancel) {
@@ -103,18 +126,28 @@ function updateClipboardUi() {
 async function pasteClipboardHere() {
   const clip = state.clipboard;
   if (!clip) return;
-  const res = await apiOp(clip.mode, { paths: clip.paths, dest_dir: state.relDir });
+  const target = pasteTarget();
+  if (!target.ok) {
+    toast(t("web_pick_album"));
+    return;
+  }
+  const res = await apiOp(clip.mode, { paths: clip.paths, dest_dir: target.dir, base: "root" });
+  const reload = async () => {
+    if (state.tab === "gallery") await loadGallery(true);
+    else await loadFiles();
+  };
   if (res && Array.isArray(res.failed) && res.failed.length > 0) {
     const okN = Array.isArray(res.done) ? res.done.length : 0;
-    toast(`${okN} OK, ${res.failed.length} failed`);
+    toast(t("web_op_partial", { ok: okN, failed: res.failed.length }));
     if (okN > 0) {
-      clearClipboard();
-      await loadFiles();
+      const left = res.failed.map(f => f && f.path).filter(Boolean);
+      if (left.length > 0) setClipboard(clip.mode, left); else clearClipboard();
+      await reload();
     }
-    } else if (res && res.ok !== false) {
+  } else if (res && res.ok !== false) {
     toast(t(clip.mode === "copy" ? "web_copied" : "web_moved"));
     clearClipboard();
-    await loadFiles();
+    await reload();
   }
 }
   function withRetry(url, n) { return url + (url.indexOf("?") === -1 ? "?" : "&") + "r=" + n; }
@@ -329,7 +362,7 @@ if (btnHide) {
     document.getElementById("dropzone").style.display = (state.trusted && state.tab === "files") ? "block" : "none";
   updateClipboardUi();
     document.getElementById("btn-empty-trash").style.display = (state.trusted && state.tab === "trash") ? "inline-flex" : "none"; const selToolbar = document.getElementById("select-toolbar"); if (selToolbar) selToolbar.style.display = (state.tab === "gallery" || state.tab === "trash") ? "none" : "flex";
-  }
+  }  const sortSel = document.getElementById("sort-select"); if (sortSel) sortSel.style.display = state.tab === "files" ? "" : "none";
 
   async function apiOp(op, body) {
     const r = await fetch("/api/op?op=" + encodeURIComponent(op), {
@@ -430,7 +463,9 @@ if (btnHide) {
   scheduleSkeleton("files");
   let data;
   try {
-    const r = await fetch(`/api/list?dir=${encodeURIComponent(state.relDir)}&page=${state.page}`, { signal });
+    const sortVal = localStorage.getItem("airshare_sort") || "date_desc";
+    const [sKey, sOrder] = sortVal.split("_");
+    const r = await fetch(`/api/list?dir=${encodeURIComponent(state.relDir)}&page=${state.page}&sort=${encodeURIComponent(sKey || "date")}&order=${encodeURIComponent(sOrder || "desc")}`, { signal });
     cancelSkeleton();
     if (r.status === 401) { window.location.href = "/"; return; }
     data = await r.json();
@@ -442,6 +477,7 @@ if (btnHide) {
     state.trusted = !!data.trusted;
     state.showHidden = !!data.show_hidden;
     state.activeFolder = data.active_folder || "downloads";
+  state.activePrefix = data.active_prefix || "";
     state.totalPages = data.total_pages || 1;
     applyRoleUi();
     const upBtn = document.getElementById("btn-up-dir");
@@ -557,7 +593,7 @@ if (btnHide) {
       if (existing) existing.items.push(...g.items);
       else state.galleryGroups.push({ date: g.date, items: [...g.items] });
     }
-    renderGallery(data.all_total || 0); const ic = document.getElementById("items-count"); if (ic) ic.textContent = t("web_total_items", { count: data.all_total || 0 });
+    renderGallery(data.all_total || 0); updateClipboardUi(); const ic = document.getElementById("items-count"); if (ic) ic.textContent = t("web_total_items", { count: data.all_total || 0 });
   }
 
   function renderGallery(allTotal) {
