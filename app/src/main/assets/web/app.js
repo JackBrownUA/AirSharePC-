@@ -31,6 +31,7 @@
     previewEnabled: localStorage.getItem("airshare_preview") === "1",
     wideView: localStorage.getItem("airshare_wide") === "1",
     pendingDeletePaths: [],
+    pendingDeleteBase: "",
     pickerMode: "move",
     pickerPaths: [],
     pickerDest: "",
@@ -362,7 +363,8 @@ if (btnHide) {
     document.getElementById("dropzone").style.display = (state.trusted && state.tab === "files") ? "block" : "none";
   updateClipboardUi();
     document.getElementById("btn-empty-trash").style.display = (state.trusted && state.tab === "trash") ? "inline-flex" : "none"; const selToolbar = document.getElementById("select-toolbar"); if (selToolbar) selToolbar.style.display = (state.tab === "gallery" || state.tab === "trash") ? "none" : "flex";
-  }  const sortSel = document.getElementById("sort-select"); if (sortSel) sortSel.style.display = state.tab === "files" ? "" : "none";
+   const sortSel = document.getElementById("sort-select"); if (sortSel) sortSel.style.display = state.tab === "files" ? "" : "none";
+  }
 
   async function apiOp(op, body) {
     const r = await fetch("/api/op?op=" + encodeURIComponent(op), {
@@ -934,9 +936,10 @@ if (btnHide) {
     document.getElementById("modal-delete").classList.add("open");
   }
 
-  function openDeleteModal(paths) {
+  function openDeleteModal(paths, base) {
     state.pendingDeleteAction = "delete";
     state.pendingDeletePaths = paths;
+  state.pendingDeleteBase = base || "";
     const title = paths.length === 1
       ? t("web_del_title_one")
       : t("web_del_title_many", { n: paths.length });
@@ -1072,9 +1075,10 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
     m.controls = true;
       if (controls) controls.style.display = "none";
     m.id = "mainVideo"; m.preload = "auto"; m.addEventListener("error", () => {
-        toast("Video codec/stream error - try Download");
-        body.innerHTML = `<div class="cinema-error-box"><p>Video codec/stream error - try Download</p><a class="btn primary" href="${esc(dlUrl)}" download>${esc(t("web_ctx_download") || "Download")}</a></div>`;
-      }); m.src = previewUrl;
+        const vErr = t("web_video_error") || "Video codec/stream error - try Download";
+        toast(vErr);
+        body.innerHTML = `<div class="cinema-error-box"><p>${esc(vErr)}</p><a class="btn primary" href="${esc(dlUrl)}" download>${esc(t("web_ctx_download") || "Download")}</a></div>`;
+        }); m.src = previewUrl;
     _cinemaMediaEl = m;
     body.appendChild(m); m.play().catch(() => {}); if (isVid) { const pipBtn = document.getElementById("c-pip"); if (pipBtn) { pipBtn.style.display = document.pictureInPictureEnabled ? "" : "none"; pipBtn.onclick = async () => { if (m.readyState < 1) { toast("Video is loading..."); return; } try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else if (m.requestPictureInPicture) await m.requestPictureInPicture(); } catch (e) { toast("PiP error: " + (e && e.message ? e.message : e)); } }; } const miniBtn = document.getElementById("c-mini"); const cardEl = document.getElementById("cinema-card"); if (miniBtn && cardEl) { cardEl.classList.remove("mini-mode"); miniBtn.onclick = () => cardEl.classList.toggle("mini-mode"); } const resBox = document.getElementById("cinema-resume"); const resTxt = document.getElementById("c-resume-text"); const resBtn = document.getElementById("c-resume-btn"); const posKey = "airshare_pos_" + title; if (resBox) resBox.style.display = "none"; let savedPos = 0; try { savedPos = parseFloat(localStorage.getItem(posKey) || "0"); } catch (_) {} if (savedPos > 5 && resBox && resTxt && resBtn) { const mm = Math.floor(savedPos / 60), ss = String(Math.floor(savedPos % 60)).padStart(2, "0"); resTxt.textContent = mm + ":" + ss; resBox.style.display = "flex"; resBtn.onclick = () => { m.currentTime = savedPos; resBox.style.display = "none"; }; } m.addEventListener("timeupdate", () => { if (m.currentTime > 5) try { localStorage.setItem(posKey, String(Math.floor(m.currentTime))); } catch (_) {} }); }
 
@@ -1156,7 +1160,7 @@ function openCtxMenu(ev, item, opts = {}) {
     m.appendChild(btn);
   };
   const addSep = () => { const d = document.createElement("div"); d.className = "ctx-sep"; m.appendChild(d); };
-  if (opts && opts.mode === "trash") { addItem("↩ " + t("web_trash_restore"), async () => { await apiOp("restore", { ids: [item.id] }); toast(t("web_restored")); loadTrash(); }); addItem("🗑 " + t("web_trash_purge"), async () => { await apiOp("purge", { ids: [item.id] }); toast(t("web_purged")); loadTrash(); }, true); } else if (opts && opts.mode === "gallery") { addItem("👁 " + t("web_ctx_open"), () => { const list = state.galleryGroups.flatMap(g => g.items.map(it => { const r = "/media/raw/" + encPath(it.rel_path); return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path }; })); const idx = list.findIndex(m => m.rel_path === item.rel_path); if (idx >= 0) openCinemaList(list, idx); else { const r = "/media/raw/" + encPath(item.rel_path); openCinema(item.name, r + "?preview=1", r, item.kind); } }); const targets = (state.selected.size > 0 && state.selected.has(item.rel_path)) ? Array.from(state.selected) : [item.rel_path]; if (targets.length > 1) { addItem("⬇ " + t("web_download_zip") + " (" + targets.length + ")", () => { const qs = targets.map(p => "p=" + encodeURIComponent(p)).join("&"); window.location.href = "/download_selected?" + qs; }); } else { addItem("⬇ " + t("web_ctx_download"), () => { window.location.href = "/media/raw/" + encPath(item.rel_path) + "?download=1"; }); } if (state.trusted) { addSep(); addItem("📁 " + (t("web_ctx_move") || "Move"), () => setClipboard("move", targets)); addItem("📋 " + (t("web_ctx_copy") || "Copy"), () => setClipboard("copy", targets)); addSep(); addItem("🗑️ " + (t("web_ctx_trash") || "Delete"), () => openDeleteModal(targets), true); } } else {
+  if (opts && opts.mode === "trash") { addItem("↩ " + t("web_trash_restore"), async () => { await apiOp("restore", { ids: [item.id] }); toast(t("web_restored")); loadTrash(); }); addItem("🗑 " + t("web_trash_purge"), async () => { await apiOp("purge", { ids: [item.id] }); toast(t("web_purged")); loadTrash(); }, true); } else if (opts && opts.mode === "gallery") { addItem("👁 " + t("web_ctx_open"), () => { const list = state.galleryGroups.flatMap(g => g.items.map(it => { const r = "/media/raw/" + encPath(it.rel_path); return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path }; })); const idx = list.findIndex(m => m.rel_path === item.rel_path); if (idx >= 0) openCinemaList(list, idx); else { const r = "/media/raw/" + encPath(item.rel_path); openCinema(item.name, r + "?preview=1", r, item.kind); } }); const targets = (state.selected.size > 0 && state.selected.has(item.rel_path)) ? Array.from(state.selected) : [item.rel_path]; if (targets.length > 1) { addItem("⬇ " + t("web_download_zip") + " (" + targets.length + ")", () => { const qs = targets.map(p => "p=" + encodeURIComponent(p)).join("&"); window.location.href = "/download_selected?" + qs; }); } else { addItem("⬇ " + t("web_ctx_download"), () => { window.location.href = "/media/raw/" + encPath(item.rel_path) + "?download=1"; }); } if (state.trusted) { addSep(); if (state.clipboard && state.galleryAlbum) { const clip = state.clipboard; addItem("📥 " + t(clip.mode === "copy" ? "web_copy_here" : "web_move_here") + " (" + clip.paths.length + ")", () => pasteClipboardHere()); addSep(); } addItem("📁 " + (t("web_ctx_move") || "Move"), () => setClipboard("move", targets)); addItem("📋 " + (t("web_ctx_copy") || "Copy"), () => setClipboard("copy", targets)); addSep(); addItem("🗑️ " + (t("web_ctx_trash") || "Delete"), () => openDeleteModal(targets),"root"); } } else {
     if (state.trusted && state.tab === "files" && state.clipboard) {
     const clip = state.clipboard;
     addItem("📥 " + t(clip.mode === "copy" ? "web_copy_here" : "web_move_here") + " (" + clip.paths.length + ")", () => pasteClipboardHere());
@@ -1195,8 +1199,8 @@ function openCtxMenu(ev, item, opts = {}) {
       else toast((res && res.msg) || "Error");
         });
     });
-    addItem("📁 " + (t("web_ctx_move") || "Move"), () => setClipboard("move", [item.rel_path]));
-    addItem("📋 " + (t("web_ctx_copy") || "Copy"), () => setClipboard("copy", [item.rel_path]));
+    addItem("📁 " + (t("web_ctx_move") || "Move"), () => setClipboard("move", [toRootRel(item.rel_path])));
+    addItem("📋 " + (t("web_ctx_copy") || "Copy"), () => setClipboard("copy", [toRootRel(item.rel_path])));
     addItem("👁 " + (t("web_ctx_hide") || "Hide"), async () => {
       await apiOp("hide", { rel_path: item.rel_path });
       reloadCurrentTab();
