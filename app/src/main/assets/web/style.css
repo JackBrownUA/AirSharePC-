@@ -218,11 +218,10 @@ body.light .header-card.drag-over {
   border-radius: 99px;
   font-size: 11.5px;
   font-weight: 700;
-  cursor: pointer;
+  cursor: default;
   user-select: none;
-  transition: transform 0.15s ease, filter 0.15s ease;
+  pointer-events: none;
 }
-.badge:hover { transform: scale(1.05); filter: brightness(1.12); }
 .badge-trusted { background: rgba(16, 185, 129, 0.22); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.45); }
 .badge-guest { background: rgba(245, 158, 11, 0.22); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.45); }
 body.light .badge-trusted { background: rgba(16, 185, 129, 0.16); color: #059669; border-color: rgba(16, 185, 129, 0.4); }
@@ -386,8 +385,24 @@ body.light .tab-btn.active {
 body.light .fav-chip, body.light .crumb, body.light .album-pill {
   background: rgba(255, 255, 255, 0.85); border-color: rgba(15, 23, 42, 0.12);
 }
-
-.search-wrap { margin-bottom: 10px; }
+.search-wrap { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.search-wrap .search-input { flex: 1; min-width: 0; }
+.sort-select {
+  padding: 11px 12px;
+  border-radius: 16px;
+  background: rgba(16, 24, 44, 0.66);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+body.light .sort-select {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+}
 .search-input {
   width: 100%;
   padding: 11px 16px;
