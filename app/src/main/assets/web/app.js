@@ -1160,7 +1160,7 @@ function openCtxMenu(ev, item, opts = {}) {
     m.appendChild(btn);
   };
   const addSep = () => { const d = document.createElement("div"); d.className = "ctx-sep"; m.appendChild(d); };
-  if (opts && opts.mode === "trash") { addItem("↩ " + t("web_trash_restore"), async () => { await apiOp("restore", { ids: [item.id] }); toast(t("web_restored")); loadTrash(); }); addItem("🗑 " + t("web_trash_purge"), async () => { await apiOp("purge", { ids: [item.id] }); toast(t("web_purged")); loadTrash(); }, true); } else if (opts && opts.mode === "gallery") { addItem("👁 " + t("web_ctx_open"), () => { const list = state.galleryGroups.flatMap(g => g.items.map(it => { const r = "/media/raw/" + encPath(it.rel_path); return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path }; })); const idx = list.findIndex(m => m.rel_path === item.rel_path); if (idx >= 0) openCinemaList(list, idx); else { const r = "/media/raw/" + encPath(item.rel_path); openCinema(item.name, r + "?preview=1", r, item.kind); } }); const targets = (state.selected.size > 0 && state.selected.has(item.rel_path)) ? Array.from(state.selected) : [item.rel_path]; if (targets.length > 1) { addItem("⬇ " + t("web_download_zip") + " (" + targets.length + ")", () => { const qs = targets.map(p => "p=" + encodeURIComponent(p)).join("&"); window.location.href = "/download_selected?" + qs; }); } else { addItem("⬇ " + t("web_ctx_download"), () => { window.location.href = "/media/raw/" + encPath(item.rel_path) + "?download=1"; }); } if (state.trusted) { addSep(); if (state.clipboard && state.galleryAlbum) { const clip = state.clipboard; addItem("📥 " + t(clip.mode === "copy" ? "web_copy_here" : "web_move_here") + " (" + clip.paths.length + ")", () => pasteClipboardHere()); addSep(); } addItem("📁 " + (t("web_ctx_move") || "Move"), () => setClipboard("move", targets)); addItem("📋 " + (t("web_ctx_copy") || "Copy"), () => setClipboard("copy", targets)); addSep(); addItem("🗑️ " + (t("web_ctx_trash") || "Delete"), () => openDeleteModal(targets),"root"); } } else {
+  if (opts && opts.mode === "trash") { addItem("↩ " + t("web_trash_restore"), async () => { await apiOp("restore", { ids: [item.id] }); toast(t("web_restored")); loadTrash(); }); addItem("🗑 " + t("web_trash_purge"), async () => { await apiOp("purge", { ids: [item.id] }); toast(t("web_purged")); loadTrash(); }, true); } else if (opts && opts.mode === "gallery") { addItem("👁 " + t("web_ctx_open"), () => { const list = state.galleryGroups.flatMap(g => g.items.map(it => { const r = "/media/raw/" + encPath(it.rel_path); return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path }; })); const idx = list.findIndex(m => m.rel_path === item.rel_path); if (idx >= 0) openCinemaList(list, idx); else { const r = "/media/raw/" + encPath(item.rel_path); openCinema(item.name, r + "?preview=1", r, item.kind); } }); const targets = (state.selected.size > 0 && state.selected.has(item.rel_path)) ? Array.from(state.selected) : [item.rel_path]; if (targets.length > 1) { addItem("⬇ " + t("web_download_zip") + " (" + targets.length + ")", () => { const qs = targets.map(p => "p=" + encodeURIComponent(p)).join("&"); window.location.href = "/download_selected?" + qs; }); } else { addItem("⬇ " + t("web_ctx_download"), () => { window.location.href = "/media/raw/" + encPath(item.rel_path) + "?download=1"; }); } if (state.trusted) { addSep(); if (state.clipboard && state.galleryAlbum) { const clip = state.clipboard; addItem("📥 " + t(clip.mode === "copy" ? "web_copy_here" : "web_move_here") + " (" + clip.paths.length + ")", () => pasteClipboardHere()); addSep(); } addItem("📁 " + (t("web_ctx_move") || "Move"), () => setClipboard("move", targets)); addItem("📋 " + (t("web_ctx_copy") || "Copy"), () => setClipboard("copy", targets)); addSep(); addItem("🗑️ " + (t("web_ctx_trash") || "Delete"), () => openDeleteModal(targets, "root"), true); } } else {
     if (state.trusted && state.tab === "files" && state.clipboard) {
     const clip = state.clipboard;
     addItem("📥 " + t(clip.mode === "copy" ? "web_copy_here" : "web_move_here") + " (" + clip.paths.length + ")", () => pasteClipboardHere());
@@ -1419,6 +1419,24 @@ setTxt("tab-recent", "🕒 " + t("web_tab_recent"));
 setTxt("tab-trash", "🗑 " + t("web_tab_trash"));
 const searchEl = document.getElementById("search-input");
 if (searchEl) searchEl.placeholder = t("web_search_placeholder");
+const sortEl = document.getElementById("sort-select");
+    if (sortEl) {
+const sortLabels = {
+date_desc: t("web_sort_date_desc"),
+date_asc: t("web_sort_date_asc"),
+name_asc: t("web_sort_name_asc"),
+name_desc: t("web_sort_name_desc"),
+size_desc: t("web_sort_size_desc"),
+size_asc: t("web_sort_size_asc")
+};
+Array.from(sortEl.options).forEach(opt => { if (sortLabels[opt.value]) opt.textContent = sortLabels[opt.value]; });
+sortEl.value = localStorage.getItem("airshare_sort") || "date_desc";
+sortEl.addEventListener("change", () => {
+try { localStorage.setItem("airshare_sort", sortEl.value); } catch (_) {}
+state.page = 1;
+if (state.tab === "files") loadFiles();
+});
+    }
 setTxt("lbl-select-all", t("web_select_all"));
 setTxt("btn-upload", "⬆ " + t("web_upload_btn"));
 setTxt("btn-mkdir", "+ " + t("web_new_folder"));
@@ -1610,9 +1628,9 @@ if (hdz) {
       if (qs) window.location.href = "/download_selected?" + qs;
     });
 
-    document.getElementById("btn-bulk-move").addEventListener("click", () => setClipboard("move", Array.from(state.selected)));
-    document.getElementById("btn-bulk-copy").addEventListener("click", () => setClipboard("copy", Array.from(state.selected)));
-    document.getElementById("btn-bulk-delete").addEventListener("click", () => openDeleteModal(Array.from(state.selected)));
+    document.getElementById("btn-bulk-move").addEventListener("click", () => setClipboard("move", selectionToRoot(Array.from(state.selected))));
+    document.getElementById("btn-bulk-copy").addEventListener("click", () => setClipboard("copy", selectionToRoot(Array.from(state.selected))));
+    document.getElementById("btn-bulk-delete").addEventListener("click", () => openDeleteModal(Array.from(state.selected), state.tab === "gallery" ? "root" : ""));
   document.getElementById("btn-paste")?.addEventListener("click", () => pasteClipboardHere());
   document.getElementById("btn-cancel-clip")?.addEventListener("click", () => clearClipboard());
 
@@ -1633,7 +1651,9 @@ if (hdz) {
     document.getElementById("del-confirm").addEventListener("click", async () => {
       document.getElementById("modal-delete").classList.remove("open");
       if (state.pendingDeleteAction === "empty_trash") { await apiOp("empty_trash", {}); toast(t("web_purged")); loadTrash(); return; }
-      const res = await apiOp("delete", { paths: state.pendingDeletePaths });
+     const delBody = { paths: state.pendingDeletePaths };
+if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
+      const res = await apiOp("delete", delBody);
       if (res && res.ok) {
         toast(t("web_deleted"));
         reloadCurrentTab();
@@ -1669,49 +1689,6 @@ if (hdz) {
     });
   }
 
-  const roleBadge = document.getElementById("role-badge");
-  if (roleBadge) {
-    roleBadge.style.cursor = "pointer";
-    roleBadge.addEventListener("click", async () => {
-      if (state.trusted) {
-        const r = await fetch("/api/role", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ trusted: false })
-        });
-        if (r.ok) {
-          state.trusted = false;
-          if (typeof applyRoleUi === "function") applyRoleUi();
-          reloadCurrentTab();
-        }
-      } else {
-        const r = await fetch("/auth/start", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "biometric", action: "upgrade_trusted", folder_key: state.activeFolder || "" })
-        });
-        if (!r.ok) return;
-        const d = await r.json();
-        const reqId = d.cid || d.request_id || d.id;
-        if (!reqId) return;
-       if (d.target)  toast((t("web_wait_phone") || "Confirm on phone") + " • " + d.target); else toast(t("web_bio_waiting") || "Waiting for host approval...");
-        if (state.upgradePoll) { clearInterval(state.upgradePoll); state.upgradePoll = null; } const poll = setInterval(async () => {
-          try {
-            const sr = await fetch("/auth/status?cid=" + encodeURIComponent(reqId));
-            if (!sr.ok) { clearInterval(poll); state.upgradePoll = null; return; }
-            const sd = await sr.json();
-            if (sd.status === "approved") {
-              clearInterval(poll); state.upgradePoll = null;
-              const cr = await fetch("/auth/claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cid: reqId }) }); if (cr.ok) window.location.href = "/"; else toast("Session claim failed");
-            } else if (sd.status === "denied" || sd.status === "expired" || sd.status === "cancelled") {
-              clearInterval(poll); state.upgradePoll = null;
-              toast(sd.status);
-            }
-          } catch (_) { clearInterval(poll); state.upgradePoll = null; }
-        }, 1000); state.upgradePoll = poll;
-      }
-    });
-  }
 
   setInterval(async () => {
     if (document.hidden) return;
