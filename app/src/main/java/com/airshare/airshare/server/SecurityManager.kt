@@ -16,6 +16,7 @@ data class DeviceSession(
     @Volatile var trusted: Boolean,
     val createdMs: Long,
     val deviceId: String = "",
+    val clientFp: String = "",
 )
 
 data class AuthChallenge(
@@ -31,6 +32,8 @@ data class AuthChallenge(
     @Volatile var trusted: Boolean = false,
     val createdMs: Long = System.currentTimeMillis(),
     val deviceId: String = "",
+    val knownTrusted: Boolean = false,
+    val clientFp: String = "",
 )
 
 data class FailureState(
@@ -247,7 +250,7 @@ object SecurityManager {
         failures.remove(ip)
     }
 
-    fun createSessionToken(ip: String, pwd: String, trusted: Boolean, deviceId: String = ""): String = synchronized(lock) {
+    fun createSessionToken(ip: String, pwd: String, trusted: Boolean, deviceId: String = "", clientFp: String = ""): String = synchronized(lock) {
         val nonce = randomHex(16)
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(sessionSecret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
@@ -256,7 +259,7 @@ object SecurityManager {
         if (sessions.size >= 256) {
             sessions.keys.firstOrNull()?.let { sessions.remove(it) }
         }
-        sessions[tok] = DeviceSession(tok, ip, pwd, trusted, System.currentTimeMillis(), deviceId)
+        sessions[tok] = DeviceSession(tok, ip, pwd, trusted, System.currentTimeMillis(), deviceId), clientFp
         tok
     }
 
@@ -283,6 +286,8 @@ object SecurityManager {
         action: String = "login",
         targetFolderKey: String = "",
         deviceId: String = "",
+        knownTrusted: Boolean = false,
+        clientFp: String = "",
     ): AuthChallenge = synchronized(lock) {
         val pool = LinkedHashSet<String>()
         while (pool.size < 3) {
@@ -308,6 +313,8 @@ object SecurityManager {
             target = target,
             createdMs = now,
             deviceId = deviceId,
+            knownTrusted = knownTrusted,
+            clientFp = clientFp,
         )
         challenges[ch.id] = ch
         ch
@@ -421,9 +428,18 @@ object SecurityManager {
     }
 
     fun getDeviceIdsForIp(ip: String): Set<String> = synchronized(lock) {
+        val clean = normalizeIp(ip)
         sessions.values
-            .filter { it.ip == ip && it.deviceId.isNotBlank() }
+            .filter { it.ip == clean && it.deviceId.isNotBlank() }
             .map { it.deviceId }
+            .toSet()
+    }
+
+    fun getClientFpsForIp(ip: String): Set<String> = synchronized(lock) {
+        val clean = normalizeIp(ip)
+        sessions.values
+            .filter { it.ip == clean && it.clientFp.isNotBlank() }
+            .map { it.clientFp }
             .toSet()
     }
 }
