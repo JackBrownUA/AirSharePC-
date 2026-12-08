@@ -30,6 +30,7 @@ jobs:
               convert orig_icon.png -gravity center -crop 72%x72%+0+0 +repage -resize "${SZ}x${SZ}" "$DIR/ic_launcher.png"
               cp "$DIR/ic_launcher.png" "$DIR/ic_launcher_round.png"
             done
+            convert orig_icon.png -gravity center -crop 72%x72%+0+0 +repage -resize 64x64 app/src/main/assets/web/favicon.png
             rm -f orig_icon.png
           fi
 
