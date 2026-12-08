@@ -8,7 +8,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-class PlayReadinessV4Test {
+class FileOpsRobustnessTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
