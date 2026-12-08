@@ -259,7 +259,7 @@ object SecurityManager {
         if (sessions.size >= 256) {
             sessions.keys.firstOrNull()?.let { sessions.remove(it) }
         }
-        sessions[tok] = DeviceSession(tok, ip, pwd, trusted, System.currentTimeMillis(), deviceId), clientFp
+        sessions[tok] = DeviceSession(tok, ip, pwd, trusted, System.currentTimeMillis(), deviceId, clientFp)
         tok
     }
 
