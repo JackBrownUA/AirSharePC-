@@ -1,6 +1,6 @@
 # AirShare PC
 
-**AirShare PC** is a fast, native Android app (v2.0.0, Kotlin + Jetpack Compose, Android 16 / SDK 36) for wireless file transfer between your phone and any PC over local Wi-Fi — no cables, cloud uploads, or desktop software required.
+**AirShare PC** is a fast, native Android app (v2.1.0, Kotlin + Jetpack Compose, Android 16 / SDK 36) for wireless file transfer between your phone and any PC over local Wi-Fi — no cables, cloud uploads, or desktop software required.
 
 ## Key Features
 
