@@ -314,12 +314,23 @@ class AirShareForegroundService : Service() {
 
     private fun handleIncomingChallenge(ch: AuthChallenge) {
         AppState.setPendingChallenge(ch)
-        if (!AppState.isActivityInForeground) {
-            val lang = store.language
-            val title = AppI18n.tr(this, "notif_auth_title", lang)
-            val body = AppI18n.tr(this, "notif_auth_body", lang, "ip" to ch.ip, "folder" to ch.targetFolderKey)
-            sendAlertNotification(NOTIF_AUTH_ID, title, body)
+        if (AppState.isActivityInForeground) {
+            AppLog.w("Service", "challenge ${ch.id} action=${ch.action} handled in foreground")
+            return
         }
+        val lang = store.language
+        val roleSelect = ch.action == "role_select"
+        val title = AppI18n.tr(this, if (roleSelect) "notif_role_title" else "notif_auth_title", lang)
+        val body = AppI18n.tr(
+            this,
+            if (roleSelect) "notif_role_body" else "notif_auth_body",
+            lang,
+            "device" to ch.device,
+            "ip" to ch.ip,
+        )
+        val nid = NOTIF_AUTH_ID + (ch.id.hashCode() and 0x3F)
+        AppLog.w("Service", "posting alert notif id=$nid challenge=${ch.id} action=${ch.action} ip=${ch.ip}")
+        sendAlertNotification(nid, title, body)
     }
 
     private fun sendLockoutNotification(ip: String, attempts: Int) {
@@ -343,6 +354,9 @@ class AirShareForegroundService : Service() {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setTimeoutAfter(120_000L)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
