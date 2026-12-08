@@ -1199,8 +1199,8 @@ function openCtxMenu(ev, item, opts = {}) {
       else toast((res && res.msg) || "Error");
         });
     });
-    addItem("📁 " + (t("web_ctx_move") || "Move"), () => setClipboard("move", [toRootRel(item.rel_path])));
-    addItem("📋 " + (t("web_ctx_copy") || "Copy"), () => setClipboard("copy", [toRootRel(item.rel_path])));
+    addItem("📁 " + (t("web_ctx_move") || "Move"), () => setClipboard("move", [toRootRel(item.rel_path)]));
+    addItem("📋 " + (t("web_ctx_copy") || "Copy"), () => setClipboard("copy", [toRootRel(item.rel_path)]));
     addItem("👁 " + (t("web_ctx_hide") || "Hide"), async () => {
       await apiOp("hide", { rel_path: item.rel_path });
       reloadCurrentTab();
