@@ -4,6 +4,8 @@ import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -53,6 +55,43 @@ const val MAX_THUMB_CACHE_BYTES = 200L * 1024L * 1024L
 init {
 pruneThumbCacheIfNeeded(force = true)
 }
+
+    private fun applyExif(src: Bitmap, file: File): Bitmap {
+        val orientation = try {
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        } catch (e: Exception) {
+            AppLog.w("MediaLibrary", "exif read failed", e)
+            return src
+        }
+        val m = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                m.postRotate(90f)
+                m.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                m.postRotate(270f)
+                m.postScale(-1f, 1f)
+            }
+            else -> return src
+        }
+        return try {
+            Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true).also {
+                if (it !== src) src.recycle()
+            }
+        } catch (e: OutOfMemoryError) {
+            AppLog.w("MediaLibrary", "exif rotate OOM", e)
+            src
+        }
+    }
 
     fun pruneThumbCacheIfNeeded(force: Boolean = false) {
         if (!force && thumbWriteCount.incrementAndGet() % 100 != 0) return
@@ -178,6 +217,7 @@ pruneThumbCacheIfNeeded(force = true)
         val hiddenFolders = store.hiddenItems.toSet()
 
         val albumCounts = LinkedHashMap<String, Int>()
+        val albumDirs = HashMap<String, String>()
         val filtered = ArrayList<MediaItem>(all.size)
         var visibleTotal = 0
         val scopePath = if (!trusted && scopeRoot != null) try { scopeRoot.canonicalPath } catch (_: Exception) { scopeRoot.absolutePath } else null
@@ -192,6 +232,7 @@ pruneThumbCacheIfNeeded(force = true)
             if (AccessPolicy.isInternalPath(item.relPath)) continue
             if (!showHidden && AccessPolicy.isHiddenPath(item.relPath, hiddenFolders)) continue
             albumCounts[item.album] = (albumCounts[item.album] ?: 0) + 1
+            albumDirs.putIfAbsent(item.album, item.relPath.substringBeforeLast('/', ""))
             if (!showHidden && item.album in hiddenAlbums) continue; visibleTotal++
             if (album.isNotEmpty() && album != "__all__" && item.album != album) continue
             filtered.add(item)
@@ -207,6 +248,7 @@ pruneThumbCacheIfNeeded(force = true)
                         JSONObject()
                             .put("name", name)
                             .put("count", cnt)
+                            .put("dir", albumDirs[name] ?: "")
                             .put("hidden", name in hiddenAlbums),
                     )
                 }
@@ -252,7 +294,7 @@ pruneThumbCacheIfNeeded(force = true)
         val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
         if (ext !in SecurityManager.IMAGE_EXTS && ext !in SecurityManager.VIDEO_EXTS) return ThumbResult.NotFound
         val canonical = try { file.canonicalPath } catch (_: Exception) { return ThumbResult.NotFound }
-        val keyRaw = "$canonical:${file.lastModified()}:${file.length()}"
+        val keyRaw = "v2_$canonical:${file.lastModified()}:${file.length()}"
         val key = MessageDigest.getInstance("SHA-1").digest(keyRaw.toByteArray()).joinToString("") { "%02x".format(it) }
         val cacheFile = File(thumbDir, "$key.webp")
         if (cacheFile.isFile) {
@@ -306,7 +348,7 @@ pruneThumbCacheIfNeeded(force = true)
              val w = opts.outWidth; val h = opts.outHeight
                 while (maxOf(w, h) / sample > 640) sample *= 2
                 val opts2 = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 }
-                bmp = BitmapFactory.decodeFile(file.absolutePath, opts2)
+                bmp = BitmapFactory.decodeFile(file.absolutePath, opts2)?.let { applyExif(it, file) }
             }
             if (bmp != null) {
                 val baos = ByteArrayOutputStream()
