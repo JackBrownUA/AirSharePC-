@@ -210,6 +210,52 @@ class SettingsStore(private val context: Context) {
         if (changed) trustedDevices = cur
     }
     
+    var trustedClients: Set<String>
+        get() = readStringList("trusted_clients_sha", emptyList()).toSet()
+        set(value) = writeStringList("trusted_clients_sha", value.toList().distinct().takeLast(64))
+
+    fun trustClient(fp: String?) {
+        val clean = fp?.trim().orEmpty()
+        if (clean.isEmpty()) return
+        val today = System.currentTimeMillis() / 86_400_000L
+        val kept = trustedClients.filterNot { it.startsWith("$clean:") }.toMutableSet()
+        kept.add("$clean:$today")
+        trustedClients = kept
+    }
+
+    fun trustClients(fps: Collection<String>) {
+        if (fps.isEmpty()) return
+        val today = System.currentTimeMillis() / 86_400_000L
+        val cleans = fps.mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() } }.toSet()
+        if (cleans.isEmpty()) return
+        val kept = trustedClients.filterNot { e -> e.substringBefore(':') in cleans }.toMutableSet()
+        cleans.forEach { kept.add("$it:$today") }
+        trustedClients = kept
+    }
+
+    fun isClientTrusted(fp: String?): Boolean {
+        val clean = fp?.trim().orEmpty()
+        if (clean.isEmpty()) return false
+        val today = System.currentTimeMillis() / 86_400_000L
+        for (entry in trustedClients) {
+            val idx = entry.indexOf(':')
+            if (idx <= 0) continue
+            if (entry.substring(0, idx) == clean) {
+                val day = entry.substring(idx + 1).toLongOrNull() ?: return false
+                return (today - day) in 0L..90L
+            }
+        }
+        return false
+    }
+
+    fun revokeClients(fps: Collection<String>) {
+        if (fps.isEmpty()) return
+        val cleans = fps.mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() } }.toSet()
+        if (cleans.isEmpty()) return
+        val filtered = trustedClients.filterNot { e -> e.substringBefore(':') in cleans }.toSet()
+        if (filtered.size != trustedClients.size) trustedClients = filtered
+    }
+
     fun renameEntryPrefix(oldRel: String, newRel: String) {
         val oldClean = oldRel.replace("\\", "/").trim('/')
         val newClean = newRel.replace("\\", "/").trim('/')
