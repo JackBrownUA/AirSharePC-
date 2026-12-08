@@ -733,7 +733,7 @@ fun AuthChallengeModal(
     onDeny: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    var trustedChoice by remember(challenge.id) { mutableStateOf(false) }
+    var trustedChoice by remember(challenge.id) { mutableStateOf(challenge.knownTrusted) }
     val isAccessChange = challenge.action == "access_change"
 
     OriginalModalDialog(
@@ -770,7 +770,7 @@ fun AuthChallengeModal(
                 color = palette.subtext, ) }
         }
 
-        if (!isAccessChange) {
+        if (!isAccessChange && !challenge.knownTrusted) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                Surface(onClick = { trustedChoice = true }, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp), color = if (trustedChoice) palette.green.copy(alpha = 0.22f) else palette.drawerCard, border = BorderStroke(1.2.dp, if (trustedChoice) palette.green else palette.cardBorder)) { Box(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) { Text(tr("auth_trust_full", emptyArray()), fontSize = 11.5.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
                Surface(onClick = { trustedChoice = false }, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp), color = if (!trustedChoice) palette.blue.copy(alpha = 0.22f) else palette.drawerCard, border = BorderStroke(1.2.dp, if (!trustedChoice) palette.blue else palette.cardBorder)) { Box(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) { Text(tr("auth_trust_guest", emptyArray()), fontSize = 11.5.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
