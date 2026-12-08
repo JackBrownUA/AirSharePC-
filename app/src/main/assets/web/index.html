@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <title>AirShare PC</title>
-  <link rel="stylesheet" href="/assets/style.css?v=218">
+  <link rel="stylesheet" href="/assets/style.css?v=220">
 </head>
 <body class="__INIT_THEME__">
   <canvas id="skyCanvas"></canvas>
@@ -49,7 +49,7 @@
     <header class="header-card" id="header-dropzone">
       <div class="header-title-row">
         <h1 class="header-title">AirShare PC</h1>
-        <span id="role-badge" class="badge badge-trusted" role="button" tabindex="0"></span>
+        <span id="role-badge" class="badge badge-trusted"></span>
       </div>
       <span id="active-folder-label" style="display:none;"></span>
 
@@ -61,7 +61,7 @@
         <button class="mini-pill desktop-only" id="btn-wide" type="button"></button>
         <button class="mini-pill" id="btn-hidden" type="button" style="display:none;"></button>
         <button class="mini-pill btn-zip" id="btn-paste" type="button" style="display:none;"></button>
-        <button class="mini-pill" id="btn-cancel-clip" type="button" style="display:none;">&#10005;/<button>
+        <button class="mini-pill" id="btn-cancel-clip" type="button" style="display:none;">&#10005;</button>
         <button class="mini-pill btn-danger" id="btn-empty-trash" type="button" style="display:none;"></button>
       </div>
 
@@ -93,6 +93,14 @@
 
     <div class="search-wrap">
       <input class="search-input" id="search-input" type="search" autocomplete="off">
+      <select id="sort-select" class="sort-select" aria-label="Sort">
+        <option value="date_desc"></option>
+        <option value="date_asc"></option>
+        <option value="name_asc"></option>
+        <option value="name_desc"></option>
+        <option value="size_desc"></option>
+        <option value="size_asc"></option>
+      </select>
     </div>
     <div class="breadcrumbs" id="breadcrumbs"></div>
     <div class="select-toolbar" id="select-toolbar">
@@ -195,6 +203,6 @@
     window.__INIT_THEME__ = "__INIT_THEME__";
     window.__I18N__ = __INIT_I18N__;
   </script>
-  <script src="/assets/app.js?v=219"></script>
+  <script src="/assets/app.js?v=220"></script>
 </body>
 </html>
