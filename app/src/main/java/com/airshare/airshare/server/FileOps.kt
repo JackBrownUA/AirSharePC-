@@ -351,23 +351,6 @@ object FileOps {
         return if (target.mkdir()) true to cleanName else false to "Cannot create folder"
     }
 
-    fun listSubfoldersForPicker(storage: File, hiddenItems: Set<String>): JSONArray {
-        val result = JSONArray()
-        result.put(JSONObject().put("rel", "").put("label", "/ (Root)"))
-        fun walk(dir: File, relPrefix: String, depth: Int) {
-            if (depth > 2 || result.length() >= 120) return
-            val children = dir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") && !isInternalHidden(it.name) }
-                ?.sortedBy { it.name.lowercase(Locale.ROOT) } ?: return
-            for (c in children) {
-                val rel = if (relPrefix.isEmpty()) c.name else "$relPrefix/${c.name}"
-                if (c.name in hiddenItems || rel in hiddenItems) continue
-                result.put(JSONObject().put("rel", rel).put("label", "/$rel"))
-                walk(c, rel, depth + 1)
-            }
-        }
-        walk(storage, "", 0)
-        return result
-    }
     @Volatile private var recentCacheKey: String = ""; @Volatile private var recentCacheMs: Long = 0L; @Volatile private var recentCacheJson: String? = null; fun invalidateRecentCache() { recentCacheJson = null; recentCacheMs = 0L; invalidateSearchCache() }
     private const val SEARCH_CACHE_MAX = 32
     private const val SEARCH_CACHE_TTL_MS = 60_000L

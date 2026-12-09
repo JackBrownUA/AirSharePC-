@@ -44,7 +44,6 @@ class AirShareForegroundService : Service() {
         private const val TAG = "AirShareService"
         const val ACTION_START = "com.airshare.airshare.START"
         const val ACTION_STOP = "com.airshare.airshare.STOP"
-        const val ACTION_REFRESH_NOTIF = "com.airshare.airshare.REFRESH"
 
         private const val CH_FG = "airshare_fg_channel"
         private const val CH_ALERTS = "airshare_alerts_channel"
@@ -67,12 +66,6 @@ class AirShareForegroundService : Service() {
 
         fun stop(context: Context) {
             val intent = Intent(context, AirShareForegroundService::class.java).setAction(ACTION_STOP)
-            context.startService(intent)
-        }
-
-        fun refreshNotification(context: Context) {
-            if (!AppState.serverRunning.value) return
-            val intent = Intent(context, AirShareForegroundService::class.java).setAction(ACTION_REFRESH_NOTIF)
             context.startService(intent)
         }
     }
@@ -110,12 +103,6 @@ class AirShareForegroundService : Service() {
         when (intent.action) {
             ACTION_STOP -> {
                 stopServerAndSelf()
-                return START_NOT_STICKY
-            }
-            ACTION_REFRESH_NOTIF -> {
-                if (AppState.serverRunning.value) {
-                    updateForegroundNotification()
-                }
                 return START_NOT_STICKY
             }
             ACTION_START -> {

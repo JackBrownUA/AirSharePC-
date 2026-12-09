@@ -185,11 +185,6 @@ class SettingsStore(private val context: Context) {
         trustedDevices = trustedDevices + sha256Hex(clean)
     }
 
-    fun revokeDevice(deviceId: String?) {
-        val clean = deviceId?.trim().orEmpty()
-        if (!com.airshare.airshare.server.SecurityManager.isValidDeviceId(clean)) return
-        trustedDevices = trustedDevices - sha256Hex(clean)
-    }
 
     fun revokeDevices(ids: Collection<String>) {
         if (ids.isEmpty()) return
