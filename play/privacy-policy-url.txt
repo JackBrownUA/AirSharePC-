@@ -1,1 +1,1 @@
-TODO - publish play/privacy-policy.md (e.g. via GitHub Pages) and put the public https URL here
+https://jackbrownua.github.io/AirSharePC-/privacy-policy.html

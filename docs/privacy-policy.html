@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — AirShare PC</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #0b1120; --card: #111827; --text: #e5e7eb; --muted: #9ca3af; --accent: #38bdf8; --border: rgba(148,163,184,0.18); }
+    @media (prefers-color-scheme: light) { :root { --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #475569; --accent: #0284c7; --border: rgba(15,23,42,0.1); } }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.65; padding: 32px 16px; }
+    main { max-width: 760px; margin: 0 auto; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 32px 28px; }
+    h1 { margin: 0 0 6px; font-size: 1.9rem; letter-spacing: -0.02em; }
+    .meta { color: var(--muted); font-size: 0.92rem; margin-bottom: 24px; }
+    h2 { margin-top: 26px; font-size: 1.18rem; color: var(--accent); }
+    ul { padding-left: 20px; }
+    li { margin-bottom: 8px; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Privacy Policy — AirShare PC</h1>
+    <div class="meta">Last updated: December 2026 &middot; Developer: JackBrownUA</div>
+
+    <h2>Summary</h2>
+    <p>AirShare PC does not collect, transmit to external servers, sell, or share personal data. The app has no user accounts, no advertising, no analytics, and no third-party tracking SDKs.</p>
+
+    <h2>How the App Works</h2>
+    <p>AirShare PC runs a local HTTP web server directly on your Android device, reachable only inside your local network (Wi-Fi or personal hotspot). Files, photos, and videos transfer directly between your phone and your browser. The app does not send your files or metadata to the internet.</p>
+
+    <h2>Data Processed Locally on Your Device</h2>
+    <ul>
+      <li><strong>Files and folders in device storage:</strong> Read, listed, uploaded, moved, or deleted only when an authenticated browser on your local network explicitly requests the action.</li>
+      <li><strong>App settings:</strong> Server port, interface language, shared folder, PIN, favorites, hidden items, and SHA-256 hashes of trusted browser device IDs are stored locally in private Android app storage.</li>
+      <li><strong>Connected device information:</strong> Local IP address and browser OS label are displayed inside the app so you can approve, restrict, or disconnect connected browsers.</li>
+    </ul>
+
+    <h2>Local Network Security Notice</h2>
+    <p>Connections inside your local Wi-Fi or hotspot use plain HTTP without TLS encryption. Use AirShare PC only on trusted private networks such as home Wi-Fi or your personal mobile hotspot.</p>
+
+    <h2>Contact</h2>
+    <p>For privacy questions or support, open an issue on the project repository: <a href="https://github.com/JackBrownUA/AirSharePC-/issues">github.com/JackBrownUA/AirSharePC-/issues</a>.</p>
+
+    <footer>Crafted by JackBrownUA &bull; AirShare PC</footer>
+  </main>
+</body>
+</html>

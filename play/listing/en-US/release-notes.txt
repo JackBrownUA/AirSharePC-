@@ -1,1 +1,6 @@
-Sign-in security upgrades: device-based trust, stricter file access rules, safer uploads and ZIP downloads, smoother animations, and stability fixes.
+AirShare PC v2.1.0:
+• Redesigned ambient cinema player with Picture-in-Picture, Mini-player & media controls
+• Unified Trash across Files and Gallery with one-tap restore
+• Faster device-based authentication (biometrics for trusted browsers, pairing for new devices)
+• Improved offline LAN stability, automatic web language sync, and 6 full languages
+• Security hardening and stability fixes
