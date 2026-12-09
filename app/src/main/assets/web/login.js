@@ -278,7 +278,7 @@
       langDropdown.querySelectorAll("[data-lang]").forEach(btn => {
         btn.addEventListener("click", () => {
           const code = btn.getAttribute("data-lang");
-          document.cookie = "airshare_lang=" + code + "; path=/; max-age=31536000";
+          document.cookie = "airshare_lang=" + code + "; path=/; SameSite=Lax";
           window.location.href = "/?lang=" + encodeURIComponent(code);
         });
       });

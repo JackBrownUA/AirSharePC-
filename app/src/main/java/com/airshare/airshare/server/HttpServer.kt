@@ -374,7 +374,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 if (path.startsWith("/api/")) {
                     sendJson(out, 403, JSONObject().put("error", AppI18n.tr(context, "web_dev_blocked", lang)))
                 } else {
-                    serveHtmlAsset(out, 403, "web/login.html", lang)
+                    serveHtmlAsset(out, 403, "web/login.html", lang, langSyncHeaders(query, cookies, lang))
                 }
                 return
             }
@@ -386,7 +386,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 if (path.startsWith("/api/") || path == "/upload") {
                     sendJson(out, 401, JSONObject().put("error", "Unauthorized"))
                 } else {
-                    serveHtmlAsset(out, 200, "web/login.html", lang)
+                    serveHtmlAsset(out, 200, "web/login.html", lang, langSyncHeaders(query, cookies, lang))
                 }
                 return
             }
@@ -399,7 +399,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
 
             when {
                 method == "GET" && (path == "/" || path == "/index.html") -> {
-                    serveHtmlAsset(out, 200, "web/index.html", lang)
+                    serveHtmlAsset(out, 200, "web/index.html", lang, langSyncHeaders(query, cookies, lang))
                 }
                 method == "GET" && path == "/api/list" -> {
                     handleApiList(out, query, session.trusted, lang)
@@ -422,7 +422,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                         sendJson(out, 403, JSONObject().put("error", "Trusted device required"))
                         return
                     }
-                    val storage = activeStorage()
+                    val storage = store.getRootStorageDir()
                     sendJson(
                         out,
                         200,
@@ -431,15 +431,6 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                     )
                 }
                method == "GET" && path == "/api/status" -> { sendJson(out, 200, JSONObject().put("trusted", session.trusted).put("active_folder", store.activeFolderKey).put("show_hidden", session.trusted && store.showHidden).put("lang", lang)) }
-                method == "GET" && path == "/api/folders" -> {
-                    if (!session.trusted) {
-                        sendJson(out, 403, JSONObject().put("error", "Trusted device required"))
-                        return
-                    }
-                    val storage = activeStorage()
-                    val hid = if (store.showHidden) emptySet() else store.hiddenItems.toSet()
-                    sendJson(out, 200, JSONObject().put("folders", FileOps.listSubfoldersForPicker(storage, hid)))
-                }
                 method == "GET" && path == "/api/search" -> {
                     val q = query["q"]?.firstOrNull() ?: ""
                     val page = (query["page"]?.firstOrNull()?.toIntOrNull() ?: 1).coerceAtLeast(1)
@@ -527,9 +518,25 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
 
     private fun resolveLang(query: Map<String, List<String>>, cookies: Map<String, String>, acceptLang: String?): String {
         query["lang"]?.firstOrNull()?.lowercase(Locale.ROOT)?.let { if (it in SettingsStore.SUPPORTED_CODES) return it }
-        cookies["airshare_lang"]?.lowercase(Locale.ROOT)?.let { if (it in SettingsStore.SUPPORTED_CODES) return it }
-       
+        val syncedAppLang = cookies["airshare_app_lang"]?.lowercase(Locale.ROOT)
+        if (syncedAppLang == store.language) {
+            cookies["airshare_lang"]?.lowercase(Locale.ROOT)?.let { if (it in SettingsStore.SUPPORTED_CODES) return it }
+        }
         return store.language
+    }
+
+    private fun langSyncHeaders(query: Map<String, List<String>>, cookies: Map<String, String>, lang: String): Map<String, String> {
+        val qLang = query["lang"]?.firstOrNull()?.lowercase(Locale.ROOT)?.takeIf { it in SettingsStore.SUPPORTED_CODES }
+        val appLang = store.language
+        return when {
+            qLang != null -> mapOf(
+                "Set-Cookie" to "airshare_lang=$qLang; Path=/; SameSite=Lax\r\nSet-Cookie: airshare_app_lang=$appLang; Path=/; SameSite=Lax"
+            )
+            cookies["airshare_app_lang"]?.lowercase(Locale.ROOT) != appLang -> mapOf(
+                "Set-Cookie" to "airshare_lang=; Path=/; SameSite=Lax; Max-Age=0\r\nSet-Cookie: airshare_app_lang=$appLang; Path=/; SameSite=Lax"
+            )
+            else -> emptyMap()
+        }
     }
     private fun detectDeviceLabel(ua: String?): String {
         val s = ua ?: ""
@@ -727,7 +734,9 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         val op = query["op"]?.firstOrNull() ?: ""
         val raw = readBodyBytes(ins, headers, 1048576).toString(Charsets.UTF_8)
         val obj = try { JSONObject(raw.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
-        val storage = if (obj.optString("base") == "root") store.getRootStorageDir() else activeStorage()
+        val active = activeStorage()
+        val root = store.getRootStorageDir()
+        val useRoot = obj.optString("base") == "root"
 
         fun jsonStringList(key: String): List<String> {
             val a = obj.optJSONArray(key) ?: return emptyList()
@@ -736,41 +745,53 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
 
         when (op) {
             "rename" -> {
-                val oldPath = obj.optString("path"); val newName = obj.optString("new_name"); if (AccessPolicy.isInternalPath(oldPath) || AccessPolicy.isInternalPath(newName)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.renameItem(storage, oldPath, newName)
-                if (ok) { FileOps.invalidateRecentCache(); val prefix = activePrefix(storage); val oldFile = File(storage, oldPath); val newFile = File(oldFile.parentFile ?: storage, msg); val oldRel = AccessPolicy.relativePath(storage, oldFile); val newRel = AccessPolicy.relativePath(storage, newFile); if (!oldRel.isNullOrBlank() && !newRel.isNullOrBlank()) { val oldRootRel = toRootRel(prefix, oldRel); val newRootRel = toRootRel(prefix, newRel); store.renameEntryPrefix(oldRootRel, newRootRel); FileOps.notifyMediaScanner(context, listOf(oldFile.absolutePath, newFile.absolutePath)) } }; sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
+                val oldPath = obj.optString("path"); val newName = obj.optString("new_name"); if (AccessPolicy.isInternalPath(oldPath) || AccessPolicy.isInternalPath(newName)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.renameItem(active, oldPath, newName)
+                if (ok) { FileOps.invalidateRecentCache(); val prefix = activePrefix(active); val oldFile = File(active, oldPath); val newFile = File(oldFile.parentFile ?: active, msg); val oldRel = AccessPolicy.relativePath(active, oldFile); val newRel = AccessPolicy.relativePath(active, newFile); if (!oldRel.isNullOrBlank() && !newRel.isNullOrBlank()) { val oldRootRel = toRootRel(prefix, oldRel); val newRootRel = toRootRel(prefix, newRel); store.renameEntryPrefix(oldRootRel, newRootRel); FileOps.notifyMediaScanner(context, listOf(oldFile.absolutePath, newFile.absolutePath)) } }; sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
             }
             "move", "copy" -> {
+                val storage = if (useRoot) root else active
                 val paths = jsonStringList("paths"); val destDir = obj.optString("dest_dir"); if (paths.any { AccessPolicy.isInternalPath(it) } || AccessPolicy.isInternalPath(destDir)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val res = FileOps.moveOrCopyItems(storage, paths, destDir, op == "copy"); val prefix = activePrefix(storage); if (op == "move") { res.done.forEach { (o, n) -> store.renameEntryPrefix(toRootRel(prefix, o), toRootRel(prefix, n)) } }; if (res.done.isNotEmpty()) { val destPaths = res.done.map { File(storage, it.second).absolutePath }; val srcPaths = if (op == "move") res.done.map { File(storage, it.first).absolutePath } else emptyList(); FileOps.notifyMediaScannerAndWait(context, destPaths + srcPaths) }
                 mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache(); val code = when { res.failed.isEmpty() -> 200; res.done.isEmpty() -> 400; else -> 207 }; val failedArr = JSONArray(); for ((p, err) in res.failed) { failedArr.put(JSONObject().put("path", p).put("error", err)) }; sendJson(out, code, JSONObject().put("ok", res.failed.isEmpty()).put("done", JSONArray(res.done.map { it.first })).put("failed", failedArr))
             }
             "mkdir" -> {
-                val dir = obj.optString("dir"); val name = obj.optString("name"); if (AccessPolicy.isInternalPath(dir) || AccessPolicy.isInternalPath(name)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.createFolder(storage, dir, name)
+                val dir = obj.optString("dir"); val name = obj.optString("name"); if (AccessPolicy.isInternalPath(dir) || AccessPolicy.isInternalPath(name)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.createFolder(active, dir, name)
                 sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
             }
             "delete" -> {
-                val paths = jsonStringList("paths"); if (paths.any { AccessPolicy.isInternalPath(it) }) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val moved = FileOps.moveToTrash(storage, paths)
-                if (moved.isNotEmpty()) FileOps.notifyMediaScannerAndWait(context, moved.map { File(storage, it).absolutePath })
+                val rawPaths = jsonStringList("paths")
+                if (rawPaths.any { AccessPolicy.isInternalPath(it) }) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }
+                val rootPaths = if (useRoot) {
+                    rawPaths
+                } else {
+                    val prefix = activePrefix(active)
+                    rawPaths.mapNotNull { rel ->
+                        val safeRel = AccessPolicy.relativePath(active, File(active, rel))
+                        if (safeRel.isNullOrBlank()) null else toRootRel(prefix, safeRel)
+                    }
+                }
+                val moved = FileOps.moveToTrash(root, rootPaths)
+                if (moved.isNotEmpty()) FileOps.notifyMediaScannerAndWait(context, moved.map { File(root, it).absolutePath })
                 mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache()
                 sendJson(out, if (moved.isNotEmpty()) 200 else 400, JSONObject().put("ok", moved.isNotEmpty()).put("moved", JSONArray(moved)))
             }
             "restore" -> {
-                val restored = FileOps.restoreFromTrash(storage, jsonStringList("ids"))
-                if (restored.isNotEmpty()) FileOps.notifyMediaScanner(context, restored.map { File(storage, it).absolutePath })
+                val restored = FileOps.restoreFromTrash(root, jsonStringList("ids"))
+                if (restored.isNotEmpty()) FileOps.notifyMediaScanner(context, restored.map { File(root, it).absolutePath })
                 mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache()
                 sendJson(out, if (restored.isNotEmpty()) 200 else 400, JSONObject().put("ok", restored.isNotEmpty()))
             }
             "purge" -> {
-                val cnt = FileOps.purgeFromTrash(storage, jsonStringList("ids"))
+                val cnt = FileOps.purgeFromTrash(root, jsonStringList("ids"))
                 sendJson(out, 200, JSONObject().put("ok", true).put("purged", cnt))
             }
             "empty_trash" -> {
-                val cnt = FileOps.emptyTrash(storage)
+                val cnt = FileOps.emptyTrash(root)
                 sendJson(out, 200, JSONObject().put("ok", true).put("purged", cnt))
             }
             "fav" -> {
                 val relActive = obj.optString("rel_path").trim('/')
-                val rootRel = toRootRel(activePrefix(storage), relActive)
-                if (relActive.isEmpty() || AccessPolicy.isInternalPath(rootRel) || AccessPolicy.relativePath(storage, File(storage, relActive)) == null) {
+                val rootRel = toRootRel(activePrefix(active), relActive)
+                if (relActive.isEmpty() || AccessPolicy.isInternalPath(rootRel) || AccessPolicy.relativePath(active, File(active, relActive)) == null) {
                     sendJson(out, 400, JSONObject().put("ok", false)); return
                 }
                 val list = store.favorites.toMutableList()
@@ -781,12 +802,12 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             }
             "hide" -> {
                 val relActive = obj.optString("rel_path").trim('/')
-                val rootRel = toRootRel(activePrefix(storage), relActive)
-                if (relActive.isEmpty() || AccessPolicy.isInternalPath(rootRel) || AccessPolicy.relativePath(storage, File(storage, relActive)) == null) {
+                val rootRel = toRootRel(activePrefix(active), relActive)
+                if (relActive.isEmpty() || AccessPolicy.isInternalPath(rootRel) || AccessPolicy.relativePath(active, File(active, relActive)) == null) {
                     sendJson(out, 400, JSONObject().put("ok", false)); return
                 }
                 val list = store.hiddenItems.toMutableList()
-                val legacyName = File(storage, relActive).name; val legacyHit = list.contains(relActive) || list.contains(legacyName); if (rootRel in list || legacyHit) { list.remove(rootRel); list.remove(relActive); list.remove(legacyName) } else { list.add(rootRel) }
+                val legacyName = File(active, relActive).name; val legacyHit = list.contains(relActive) || list.contains(legacyName); if (rootRel in list || legacyHit) { list.remove(rootRel); list.remove(relActive); list.remove(legacyName) } else { list.add(rootRel) }
                 store.hiddenItems = list
                 FileOps.invalidateRecentCache()
                 sendJson(out, 200, JSONObject().put("ok", true))
@@ -1137,7 +1158,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         }
     }
 
-    private fun serveHtmlAsset(out: OutputStream, code: Int, assetPath: String, lang: String) {
+    private fun serveHtmlAsset(out: OutputStream, code: Int, assetPath: String, lang: String, extraHeaders: Map<String, String> = emptyMap()) {
         try {
             val raw = context.assets.open(assetPath).bufferedReader(Charsets.UTF_8).use { it.readText() }
             val i18nJson = AppI18n.rawJson(context, lang)
@@ -1147,7 +1168,9 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 .replace("__INIT_THEME__", theme)
                 .replace("__INIT_I18N__", i18nJson)
             val bytes = rendered.toByteArray(Charsets.UTF_8)
-            writeHeaders(out, code, if (code == 200) "OK" else "Error", "text/html; charset=utf-8", bytes.size.toLong(), mapOf("Cache-Control" to "no-store"))
+            val respHeaders = mutableMapOf("Cache-Control" to "no-store")
+            respHeaders.putAll(extraHeaders)
+            writeHeaders(out, code, if (code == 200) "OK" else "Error", "text/html; charset=utf-8", bytes.size.toLong(), respHeaders)
             out.write(bytes)
             out.flush()
         } catch (_: Exception) {

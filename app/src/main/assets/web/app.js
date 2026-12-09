@@ -950,35 +950,6 @@ if (btnHide) {
     document.getElementById("modal-delete").classList.add("open");
   }
 
-  async function openFolderPicker(mode, paths) {
-    state.pickerMode = mode;
-    state.pickerPaths = paths;
-    state.pickerDest = "";
-    document.getElementById("picker-title").textContent = t("web_choose_folder");
-    document.getElementById("picker-cancel").textContent = t("web_del_no");
-    document.getElementById("picker-confirm").textContent = mode === "copy" ? t("web_copy_here") : t("web_move_here");
-
-    const listEl = document.getElementById("picker-list");
-    listEl.innerHTML = "...";
-    document.getElementById("modal-folder-picker").classList.add("open");
-
-    const r = await fetch("/api/folders");
-    const data = await r.json();
-    listEl.innerHTML = "";
-    for (const f of (data.folders || [])) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "folder-opt" + (f.rel === state.pickerDest ? " selected" : "");
-      btn.textContent = "📁 " + f.label;
-      btn.addEventListener("click", () => {
-        state.pickerDest = f.rel;
-        listEl.querySelectorAll(".folder-opt").forEach(x => x.classList.remove("selected"));
-        btn.classList.add("selected");
-      });
-      listEl.appendChild(btn);
-    }
-  }
-
  
  let _ambilightEnabled = true;
 let _ambilightRaf = 0;
@@ -991,8 +962,19 @@ function formatCinemaTime(sec) {
   return m + ":" + (s < 10 ? "0" : "") + s;
 }
 
-function stopCinemaMedia() {
+function stopCinemaMedia(forceStop) {
   if (_ambilightRaf) { cancelAnimationFrame(_ambilightRaf); _ambilightRaf = 0; }
+  const modal = document.getElementById("modal-cinema");
+  if (!forceStop && _cinemaMediaEl && document.pictureInPictureElement === _cinemaMediaEl) {
+    if (modal) modal.classList.remove("open");
+    if (document.fullscreenElement) {
+      try { document.exitFullscreen(); } catch (_) {}
+    }
+    return;
+  }
+  if (document.pictureInPictureElement) {
+    try { document.exitPictureInPicture().catch(() => {}); } catch (_) {}
+  }
   if (_cinemaMediaEl) {
     try { _cinemaMediaEl.pause(); _cinemaMediaEl.removeAttribute("src"); _cinemaMediaEl.load(); } catch (_) {}
     _cinemaMediaEl = null;
@@ -1004,7 +986,6 @@ function stopCinemaMedia() {
     });
     body.innerHTML = "";
   }
-  const modal = document.getElementById("modal-cinema");
   if (modal) modal.classList.remove("open");
   if (document.fullscreenElement) {
     try { document.exitFullscreen(); } catch (_) {}
@@ -1019,7 +1000,7 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
     dlUrl = previewUrl + "?download=1";
     kind = item.kind || "other";
   }
-  stopCinemaMedia();
+  stopCinemaMedia(true);
   const modal = document.getElementById("modal-cinema");
   const body = document.getElementById("cinema-body");
   const titleEl = document.getElementById("cinema-title");
@@ -1036,7 +1017,7 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
 
   if (titleEl) titleEl.textContent = title || "";
   if (dlEl) { const u = dlUrl || "#"; dlEl.href = (u !== "#" && !u.includes("download=1")) ? (u + (u.includes("?") ? "&" : "?") + "download=1") : u; dlEl.setAttribute("download", title || ""); }
-  if (closeBtn) closeBtn.onclick = stopCinemaMedia;
+  if (closeBtn) closeBtn.onclick = () => stopCinemaMedia(false);
 
   if (ambCanvas) {
     ambCanvas.width = 64;
@@ -1135,6 +1116,54 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
       const drawAmbNow = () => { if (isVid && _ambilightEnabled && ambCanvas) { try { ambCanvas.getContext("2d").drawImage(m, 0, 0, 64, 36); } catch (_) {} } };
       m.addEventListener("loadeddata", drawAmbNow);
       m.addEventListener("seeked", drawAmbNow);
+      if (isVid) {
+        m.addEventListener("enterpictureinpicture", () => {
+          if (_ambilightRaf) { cancelAnimationFrame(_ambilightRaf); _ambilightRaf = 0; }
+          if (modal) modal.classList.remove("open");
+        });
+        m.addEventListener("leavepictureinpicture", () => {
+          setTimeout(() => {
+            if (_cinemaMediaEl !== m) return;
+            if (!m.paused && !m.ended) {
+              if (modal) modal.classList.add("open");
+              _ambilightRaf = requestAnimationFrame(drawAmb);
+            } else {
+              stopCinemaMedia(true);
+            }
+          }, 60);
+        });
+      }
+      if ("mediaSession" in navigator && navigator.mediaSession) {
+        try {
+          if (typeof window.MediaMetadata === "function") {
+            navigator.mediaSession.metadata = new window.MediaMetadata({ title: title || "AirShare PC", artist: "AirShare PC" });
+          }
+          const setAction = (act, fn) => { try { navigator.mediaSession.setActionHandler(act, fn); } catch (_) {} };
+          setAction("play", () => { m.play().catch(() => {}); });
+          setAction("pause", () => { m.pause(); });
+          setAction("seekbackward", (d) => { m.currentTime = Math.max(0, m.currentTime - ((d && d.seekOffset) || 10)); });
+          setAction("seekforward", (d) => { m.currentTime = Math.min(isFinite(m.duration) ? m.duration : m.currentTime + 10, m.currentTime + ((d && d.seekOffset) || 10)); });
+          const hasList = !!(state.cinemaList && state.cinemaList.length > 1);
+          setAction("previoustrack", hasList ? () => stepCinema(-1) : null);
+          setAction("nexttrack", hasList ? () => stepCinema(1) : null);
+          let lastPosSync = 0;
+          const syncPosState = () => {
+            if (!navigator.mediaSession.setPositionState || !isFinite(m.duration) || m.duration <= 0) return;
+            const now = Date.now();
+            if (now - lastPosSync < 900) return;
+            lastPosSync = now;
+            try {
+              navigator.mediaSession.setPositionState({
+                duration: m.duration,
+                playbackRate: m.playbackRate || 1,
+                position: Math.min(m.currentTime || 0, m.duration)
+              });
+            } catch (_) {}
+          };
+          m.addEventListener("loadedmetadata", syncPosState);
+          m.addEventListener("timeupdate", syncPosState);
+        } catch (_) {}
+      }
   }
   if (modal) modal.classList.add("open");
 }
@@ -1474,7 +1503,7 @@ const rawLang = (window.__INIT_LANG__ && window.__INIT_LANG__ !== "__INIT_LANG__
       opt.innerHTML = svg + ` <span>${langNames[code]}</span><span class="lang-radio"></span>`;
       opt.onclick = (e) => {
         e.stopPropagation();
-        document.cookie = "airshare_lang=" + code + "; path=/; max-age=31536000";
+        document.cookie = "airshare_lang=" + code + "; path=/; SameSite=Lax";
         window.location.href = "/?lang=" + encodeURIComponent(code);
       };
       langDrop.appendChild(opt);
@@ -1660,20 +1689,9 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
       }
     });
 
-    document.getElementById("picker-cancel").addEventListener("click", () => document.getElementById("modal-folder-picker").classList.remove("open"));
-    document.getElementById("picker-confirm").addEventListener("click", async () => {
-      document.getElementById("modal-folder-picker").classList.remove("open");
-      const res = await apiOp(state.pickerMode, { paths: state.pickerPaths, dest_dir: state.pickerDest });
-      if (res && res.ok) {
-        toast(state.pickerMode === "copy" ? t("web_copied") : t("web_moved"));
-        reloadCurrentTab();
-      }
-    });
-
     
     document.getElementById("cinema-close").addEventListener("click", () => {
-      stopCinemaMedia();
-      document.getElementById("modal-cinema").classList.remove("open");
+      stopCinemaMedia(false);
     });
     document.getElementById("cinema-prev")?.addEventListener("click", () => stepCinema(-1)); document.getElementById("cinema-next")?.addEventListener("click", () => stepCinema(1)); document.getElementById("sha-close").addEventListener("click", () => {
       document.getElementById("modal-sha").classList.remove("open");

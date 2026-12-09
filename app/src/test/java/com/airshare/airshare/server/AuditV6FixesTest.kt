@@ -71,4 +71,42 @@ class AuditV6FixesTest {
         assertEquals(setOf(fp), fps)
         assertFalse(SecurityManager.getClientFpsForIp("192.168.1.99").contains(fp))
     }
+
+    @Test
+    fun unifiedRootTrash_deletesFromSubfolderAndRestoresToOriginalLocation() {
+        val root = tempFolder.newFolder("unified_trash_root")
+        val downloadDir = File(root, "Download").apply { mkdirs() }
+        val file = File(downloadDir, "report.pdf").apply { writeText("pdf-data") }
+
+        // Simulate active folder = Download -> root-relative path = Download/report.pdf
+        val relInActive = AccessPolicy.relativePath(downloadDir, file)
+        assertEquals("report.pdf", relInActive)
+        val rootRel = "Download/$relInActive"
+
+        val moved = FileOps.moveToTrash(root, listOf(rootRel))
+        assertEquals(listOf("Download/report.pdf"), moved)
+        assertFalse(file.exists())
+
+        val items = FileOps.listTrashItems(root)
+        assertEquals(1, items.length())
+        val item = items.getJSONObject(0)
+        assertEquals("report.pdf", item.getString("name"))
+        assertEquals("Download/report.pdf", item.getString("orig_rel"))
+
+        val restored = FileOps.restoreFromTrash(root, listOf(item.getString("id")))
+        assertEquals(listOf("Download/report.pdf"), restored)
+        assertTrue(file.exists())
+        assertEquals("pdf-data", file.readText())
+    }
+
+    @Test
+    fun activeFolderRelativePath_blocksTraversalOutsideActiveFolder() {
+        val root = tempFolder.newFolder("scope_root")
+        val downloadDir = File(root, "Download").apply { mkdirs() }
+        val secretFile = File(root, "secret.txt").apply { writeText("private") }
+
+        val escaped = AccessPolicy.relativePath(downloadDir, File(downloadDir, "../secret.txt"))
+        assertEquals(null, escaped)
+        assertTrue(secretFile.exists())
+    }
 }
