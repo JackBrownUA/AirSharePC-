@@ -239,7 +239,7 @@ object SecurityManager {
         while (globalPinFails.isNotEmpty() && now - globalPinFails.first() > GLOBAL_PIN_WINDOW_MS) {
             globalPinFails.removeFirst()
         }
-        if (globalPinFails.size > GLOBAL_PIN_MAX_FAILS) {
+        if (globalPinFails.size >= GLOBAL_PIN_MAX_FAILS) {
             globalPinBlockedUntilMs = now + GLOBAL_PIN_BLOCK_MS
             globalPinFails.clear()
         }
@@ -355,7 +355,7 @@ object SecurityManager {
         if (biometricOk || pairOk) {
             ch.status = "approved"
             ch.trusted = trusted
-            sessions.values.filter { it.ip == ch.ip }.forEach { it.trusted = trusted }
+            sessions.values.filter { it.ip == ch.ip && (ch.deviceId.isBlank() || it.deviceId == ch.deviceId) }.forEach { it.trusted = trusted }
                 return true to "approved"
         }
         ch.status = "denied"

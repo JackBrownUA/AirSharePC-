@@ -47,7 +47,7 @@ class SecurityManagerTest {
 
     @Test
     fun globalPinLimitTriggersAcrossIps() {
-        for (i in 1..20) {
+        for (i in 1..19) {
             SecurityManager.registerAuthFailure("10.0.1.$i")
         }
         assertTrue(SecurityManager.checkGlobalPinLimit().first)

@@ -294,7 +294,7 @@ class SettingsStore(private val context: Context) {
             FolderKey.DOWNLOADS -> File(root, "Download")
         }
         if (!target.exists()) target.mkdirs()
-        return if (target.isDirectory) target else root
+        return target
     }
 
     fun getWifiIp(): String? {

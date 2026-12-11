@@ -222,10 +222,23 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
 
     private fun isAllowedHost(hostHeader: String?): Boolean {
         val h = hostHeader?.trim()?.lowercase(Locale.ROOT) ?: return false
-        val name = h.substringBefore(':')
-        val port = h.substringAfter(':', "").toIntOrNull()
-        if (port != null && port != (serverSocket?.localPort ?: store.port)) return false
-        return name == "localhost" || Regex("^\\d{1,3}(\\.\\d{1,3}){3}$").matches(name)
+        val expectedPort = serverSocket?.localPort ?: store.port
+        val (name, portStr) = if (h.startsWith("[")) {
+            val end = h.indexOf(']')
+            if (end <= 1) return false
+            val hostPart = h.substring(0, end + 1)
+            val rest = h.substring(end + 1)
+            if (rest.isNotEmpty() && !rest.startsWith(":")) return false
+            hostPart to rest.removePrefix(":")
+        } else {
+            val idx = h.indexOf(':')
+            if (idx >= 0) h.substring(0, idx) to h.substring(idx + 1) else h to ""
+        }
+        if (portStr.isNotEmpty()) {
+            val port = portStr.toIntOrNull() ?: return false
+            if (port != expectedPort) return false
+        }
+        return name == "localhost" || name == "127.0.0.1" || name == "[::1]" || SettingsStore.isPrivateLanIp(name)
     }
 
     private fun deviceIdFrom(cookies: Map<String, String>): String =
@@ -317,19 +330,33 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             val lang = resolveLang(query, cookies, headers["accept-language"])
 
             if (method == "POST") {
+                val hostHeader = headers["host"]?.trim() ?: ""
+                fun urlHostPort(rawUrl: String): String = try {
+                    val uri = java.net.URI(rawUrl)
+                    val h = uri.host ?: ""
+                    if (uri.port != -1) "$h:${uri.port}" else h
+                } catch (_: Exception) { "" }
+
                 val origin = headers["origin"]
                 if (!origin.isNullOrBlank()) {
-                    val hostHeader = headers["host"]?.trim() ?: ""
-                    val originHostPort = try {
-                        val uri = java.net.URI(origin)
-                        val h = uri.host ?: ""
-                        if (uri.port != -1) h + ":" + uri.port else h
-                    } catch (_: Exception) {
-                        ""
-                    }
+                    val originHostPort = urlHostPort(origin)
                     if (originHostPort.isEmpty() || !originHostPort.equals(hostHeader, ignoreCase = true)) {
                         sendText(out, 403, "Forbidden", "Forbidden")
                         return
+                    }
+                } else {
+                    val fetchSite = headers["sec-fetch-site"]?.trim()?.lowercase(Locale.ROOT)
+                    if (!fetchSite.isNullOrEmpty() && fetchSite != "same-origin" && fetchSite != "none") {
+                        sendText(out, 403, "Forbidden", "Forbidden")
+                        return
+                    }
+                    val referer = headers["referer"]
+                    if (!referer.isNullOrBlank()) {
+                        val refHostPort = urlHostPort(referer)
+                        if (refHostPort.isEmpty() || !refHostPort.equals(hostHeader, ignoreCase = true)) {
+                            sendText(out, 403, "Forbidden", "Forbidden")
+                            return
+                        }
                     }
                 }
             }
@@ -337,6 +364,15 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
 
             if (method == "GET" && path.startsWith("/assets/")) {
                 serveAsset(out, path.removePrefix("/assets/"))
+                return
+            }
+
+            if (SecurityManager.isIpDisconnected(ip)) {
+                if (path.startsWith("/api/") || path.startsWith("/auth/") || path == "/login" || path == "/upload") {
+                    sendJson(out, 403, JSONObject().put("error", AppI18n.tr(context, "web_dev_blocked", lang)))
+                } else {
+                    serveHtmlAsset(out, 403, "web/login.html", lang, langSyncHeaders(query, cookies, lang))
+                }
                 return
             }
 
@@ -367,15 +403,6 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                     JSONObject().put("ok", true),
                     mapOf("Set-Cookie" to "airshare_auth=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0")
                 )
-                return
-            }
-
-            if (SecurityManager.isIpDisconnected(ip)) {
-                if (path.startsWith("/api/")) {
-                    sendJson(out, 403, JSONObject().put("error", AppI18n.tr(context, "web_dev_blocked", lang)))
-                } else {
-                    serveHtmlAsset(out, 403, "web/login.html", lang, langSyncHeaders(query, cookies, lang))
-                }
                 return
             }
 
@@ -568,7 +595,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         val obj = try { JSONObject(raw.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
         val mode = obj.optString("mode", "biometric"); val actionCheck = obj.optString("action", "login"); if (actionCheck != "login" || mode !in setOf("biometric", "pairs")) { sendJson(out, 400, JSONObject().put("error", "Invalid auth parameters")); return }; val authCookies = parseCookies(headers["cookie"]); val devId = deviceIdFrom(authCookies)
         val fp = clientFp(ip, headers)
-        val trustedNow = store.isDeviceTrusted(devId) || store.isClientTrusted(fp); if (trustedNow && !store.isDeviceTrusted(devId)) store.trustDevice(devId)
+        val trustedNow = store.isDeviceTrusted(devId)
         val effectiveMode = if (trustedNow) mode else "pairs"
         val ch = SecurityManager.createChallenge(
             ip = ip,
@@ -618,12 +645,10 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         val raw = readBodyBytes(ins, headers, 8192).toString(Charsets.UTF_8)
         val obj = try { JSONObject(raw.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
         val provided = obj.optString("pin", "").trim()
-        val action = obj.optString("action", "login")
-        val folderKey = obj.optString("folder_key", "")
 
         if (SecurityManager.constantTimeEquals(provided, store.password)) {
             SecurityManager.clearAuthFailures(ip)
-            val devId = deviceIdFrom(parseCookies(headers["cookie"])); val fp = clientFp(ip, headers); val startTrusted = store.isDeviceTrusted(devId) || store.isClientTrusted(fp); if (startTrusted && !store.isDeviceTrusted(devId)) store.trustDevice(devId)
+            val devId = deviceIdFrom(parseCookies(headers["cookie"])); val fp = clientFp(ip, headers); val startTrusted = store.isDeviceTrusted(devId)
             if (!startTrusted) { val ch = SecurityManager.createChallenge(ip = ip, device = detectDeviceLabel(headers["user-agent"]), mode = "biometric", action = "role_select", targetFolderKey = store.activeFolderKey, deviceId = devId, knownTrusted = false, clientFp = fp); AppLog.w("HttpServer", "login role_select challenge=${ch.id} ip=$ip"); onChallengeCreated(ch) }
             val tok = SecurityManager.createSessionToken(ip, store.password, trusted = startTrusted, deviceId = devId, clientFp = fp); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = "$authCookie\r\nSet-Cookie: airshare_dev=$devId; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000"
             sendJson(
@@ -750,7 +775,10 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             }
             "move", "copy" -> {
                 val storage = if (useRoot) root else active
-                val paths = jsonStringList("paths"); val destDir = obj.optString("dest_dir"); if (paths.any { AccessPolicy.isInternalPath(it) } || AccessPolicy.isInternalPath(destDir)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val res = FileOps.moveOrCopyItems(storage, paths, destDir, op == "copy"); val prefix = activePrefix(storage); if (op == "move") { res.done.forEach { (o, n) -> store.renameEntryPrefix(toRootRel(prefix, o), toRootRel(prefix, n)) } }; if (res.done.isNotEmpty()) { val destPaths = res.done.map { File(storage, it.second).absolutePath }; val srcPaths = if (op == "move") res.done.map { File(storage, it.first).absolutePath } else emptyList(); FileOps.notifyMediaScannerAndWait(context, destPaths + srcPaths) }
+                val paths = jsonStringList("paths"); val destDir = obj.optString("dest_dir"); if (paths.any { AccessPolicy.isInternalPath(it) } || AccessPolicy.isInternalPath(destDir)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }
+                if (useRoot && paths.any { p -> val ext = File(p).extension.lowercase(Locale.ROOT).let { e -> if (e.isEmpty()) "" else ".$e" }; ext !in SecurityManager.IMAGE_EXTS && ext !in SecurityManager.VIDEO_EXTS }) {
+                    sendJson(out, 403, JSONObject().put("ok", false).put("msg", "Root move/copy allowed only for media files")); return
+                } val res = FileOps.moveOrCopyItems(storage, paths, destDir, op == "copy"); val prefix = activePrefix(storage); if (op == "move") { res.done.forEach { (o, n) -> store.renameEntryPrefix(toRootRel(prefix, o), toRootRel(prefix, n)) } }; if (res.done.isNotEmpty()) { val destPaths = res.done.map { File(storage, it.second).absolutePath }; val srcPaths = if (op == "move") res.done.map { File(storage, it.first).absolutePath } else emptyList(); FileOps.notifyMediaScannerAndWait(context, destPaths + srcPaths) }
                 mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache(); val code = when { res.failed.isEmpty() -> 200; res.done.isEmpty() -> 400; else -> 207 }; val failedArr = JSONArray(); for ((p, err) in res.failed) { failedArr.put(JSONObject().put("path", p).put("error", err)) }; sendJson(out, code, JSONObject().put("ok", res.failed.isEmpty()).put("done", JSONArray(res.done.map { it.first })).put("failed", failedArr))
             }
             "mkdir" -> {

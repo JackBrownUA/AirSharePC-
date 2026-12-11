@@ -724,7 +724,12 @@ startActivity(fallback)
                     },
                     onCancel = {
                         SecurityManager.resolveChallenge(cid = ch.id, approve = false, cancelled = true)
-                        SecurityManager.registerChallengeRejection(ch.ip)
+                        if (ch.action == "role_select") {
+                            SecurityManager.removeSessionsForIp(ch.ip)
+                            com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
+                        } else {
+                            SecurityManager.registerChallengeRejection(ch.ip)
+                        }
                         AppState.setPendingChallenge(null)
                     },
                 )

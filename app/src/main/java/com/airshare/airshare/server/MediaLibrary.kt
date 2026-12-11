@@ -166,12 +166,14 @@ pruneThumbCacheIfNeeded(force = true)
                         val absPath = if (idxData >= 0) c.getString(idxData) else null
                         if (absPath.isNullOrBlank()) continue
                         if (absPath.contains("/.airshare_trash/") || absPath.contains("/.thumbnails/")) continue
-                        if (!absPath.startsWith(rootPath)) continue
-                        val rel = absPath.removePrefix(rootPath).trimStart('/')
+                        val rootWithSlash = if (rootPath.endsWith("/")) rootPath else "$rootPath/"
+                        if (!absPath.startsWith(rootWithSlash)) continue
+                        val rel = absPath.removePrefix(rootWithSlash).trimStart('/')
                         if (rel.isEmpty() || rel.startsWith(".") || rel.contains("/.")) continue
                         val id = if (idxId >= 0) c.getLong(idxId) else 0L
                         val name = (if (idxName >= 0) c.getString(idxName) else null) ?: File(absPath).name
-                        val dateSec = if (idxDate >= 0) c.getLong(idxDate) else 0L
+                        val rawDateSec = if (idxDate >= 0) c.getLong(idxDate) else 0L
+                        val dateSec = if (rawDateSec > 0L) rawDateSec else (File(absPath).lastModified() / 1000L)
                         val size = if (idxSize >= 0) c.getLong(idxSize) else 0L
                         val bucket = (if (idxBucket >= 0) c.getString(idxBucket) else null)
                             ?.takeIf { it.isNotBlank() }

@@ -109,4 +109,21 @@ class AuditV6FixesTest {
         assertEquals(null, escaped)
         assertTrue(secretFile.exists())
     }
+
+    @Test
+    fun resolveChallenge_scopesTrustUpgradeToMatchingDeviceIdOnly() {
+        val ip = "192.168.1.77"
+        val devA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val devB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        val tokA = SecurityManager.createSessionToken(ip, "84920173", trusted = false, deviceId = devA)
+        val tokB = SecurityManager.createSessionToken(ip, "84920173", trusted = false, deviceId = devB)
+
+        val ch = SecurityManager.createChallenge(ip = ip, device = "PC", mode = "biometric", deviceId = devA)
+        val (ok, status) = SecurityManager.resolveChallenge(ch.id, approve = true, trusted = true, biometricOk = true)
+
+        assertTrue(ok)
+        assertEquals("approved", status)
+        assertTrue(SecurityManager.getSession(tokA, ip, "84920173")?.trusted == true)
+        assertFalse(SecurityManager.getSession(tokB, ip, "84920173")?.trusted == true)
+    }
 }
