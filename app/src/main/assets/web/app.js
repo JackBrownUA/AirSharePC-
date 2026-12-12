@@ -1189,7 +1189,7 @@ function openCtxMenu(ev, item, opts = {}) {
     m.appendChild(btn);
   };
   const addSep = () => { const d = document.createElement("div"); d.className = "ctx-sep"; m.appendChild(d); };
-  if (opts && opts.mode === "trash") { addItem("↩ " + t("web_trash_restore"), async () => { await apiOp("restore", { ids: [item.id] }); toast(t("web_restored")); loadTrash(); }); addItem("🗑 " + t("web_trash_purge"), async () => { await apiOp("purge", { ids: [item.id] }); toast(t("web_purged")); loadTrash(); }, true); } else if (opts && opts.mode === "gallery") { addItem("👁 " + t("web_ctx_open"), () => { const list = state.galleryGroups.flatMap(g => g.items.map(it => { const r = "/media/raw/" + encPath(it.rel_path); return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path }; })); const idx = list.findIndex(m => m.rel_path === item.rel_path); if (idx >= 0) openCinemaList(list, idx); else { const r = "/media/raw/" + encPath(item.rel_path); openCinema(item.name, r + "?preview=1", r, item.kind); } }); const targets = (state.selected.size > 0 && state.selected.has(item.rel_path)) ? Array.from(state.selected) : [item.rel_path]; if (targets.length > 1) { addItem("⬇ " + t("web_download_zip") + " (" + targets.length + ")", () => { const qs = targets.map(p => "p=" + encodeURIComponent(p)).join("&"); window.location.href = "/download_selected?" + qs; }); } else { addItem("⬇ " + t("web_ctx_download"), () => { window.location.href = "/media/raw/" + encPath(item.rel_path) + "?download=1"; }); } if (state.trusted) { addSep(); if (state.clipboard && state.galleryAlbum) { const clip = state.clipboard; addItem("📥 " + t(clip.mode === "copy" ? "web_copy_here" : "web_move_here") + " (" + clip.paths.length + ")", () => pasteClipboardHere()); addSep(); } addItem("📁 " + (t("web_ctx_move") || "Move"), () => setClipboard("move", targets)); addItem("📋 " + (t("web_ctx_copy") || "Copy"), () => setClipboard("copy", targets)); addSep(); addItem("🗑️ " + (t("web_ctx_trash") || "Delete"), () => openDeleteModal(targets, "root"), true); } } else {
+  if (opts && opts.mode === "trash") { addItem("↩ " + t("web_trash_restore"), async () => { await apiOp("restore", { ids: [item.id] }); toast(t("web_restored")); loadTrash(); }); addItem("🗑 " + t("web_trash_purge"), async () => { await apiOp("purge", { ids: [item.id] }); toast(t("web_purged")); loadTrash(); }, true); } else if (opts && opts.mode === "gallery") { addItem("👁 " + t("web_ctx_open"), () => { const list = state.galleryGroups.flatMap(g => g.items.map(it => { const r = "/media/raw/" + encPath(it.rel_path); return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path }; })); const idx = list.findIndex(m => m.rel_path === item.rel_path); if (idx >= 0) openCinemaList(list, idx); else { const r = "/media/raw/" + encPath(item.rel_path); openCinema(item.name, r + "?preview=1", r, item.kind); } }); const targets = (state.selected.size > 0 && state.selected.has(item.rel_path)) ? Array.from(state.selected) : [item.rel_path]; if (targets.length > 1) { addItem("⬇ " + t("web_download_zip") + " (" + targets.length + ")", () => { const qs = targets.map(p => "p=" + encodeURIComponent(p)).join("&"); window.location.href = "/download_selected?base=root&" + qs; }); } else { addItem("⬇ " + t("web_ctx_download"), () => { window.location.href = "/media/raw/" + encPath(item.rel_path) + "?download=1"; }); } if (state.trusted) { addSep(); if (state.clipboard && state.galleryAlbum) { const clip = state.clipboard; addItem("📥 " + t(clip.mode === "copy" ? "web_copy_here" : "web_move_here") + " (" + clip.paths.length + ")", () => pasteClipboardHere()); addSep(); } addItem("📁 " + (t("web_ctx_move") || "Move"), () => setClipboard("move", targets)); addItem("📋 " + (t("web_ctx_copy") || "Copy"), () => setClipboard("copy", targets)); addSep(); addItem("🗑️ " + (t("web_ctx_trash") || "Delete"), () => openDeleteModal(targets, "root"), true); } } else {
     if (state.trusted && state.tab === "files" && state.clipboard) {
     const clip = state.clipboard;
     addItem("📥 " + t(clip.mode === "copy" ? "web_copy_here" : "web_move_here") + " (" + clip.paths.length + ")", () => pasteClipboardHere());
@@ -1654,7 +1654,7 @@ if (hdz) {
     
     document.getElementById("btn-download-zip").addEventListener("click", () => {
       const qs = Array.from(state.selected).map(p => "p=" + encodeURIComponent(p)).join("&");
-      if (qs) window.location.href = "/download_selected?" + qs;
+      if (qs) window.location.href = "/download_selected?" + (state.tab === "gallery" ? "base=root&" : "") + qs;
     });
 
     document.getElementById("btn-bulk-move").addEventListener("click", () => setClipboard("move", selectionToRoot(Array.from(state.selected))));
@@ -1684,6 +1684,8 @@ if (hdz) {
 if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
       const res = await apiOp("delete", delBody);
       if (res && res.ok) {
+        state.selected.clear();
+        updateSelectionUi();
         toast(t("web_deleted"));
         reloadCurrentTab();
       }
@@ -1731,6 +1733,10 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
       clearClipboard();
       history.replaceState({ tab: state.tab, dir: "" }, "", window.location.pathname + window.location.search);
         changed = true;
+      }
+      if (d.lang && d.lang !== curLang) {
+        window.location.href = "/";
+        return;
       }
       if (changed) {
         if (typeof applyRoleUi === "function") applyRoleUi();

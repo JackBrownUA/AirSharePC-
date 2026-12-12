@@ -174,6 +174,12 @@
         try {
           const sr = await fetch("/auth/status?cid=" + encodeURIComponent(activeCid));
           const sd = await sr.json();
+          if (sr.status === 403) {
+            stopPolling();
+            codeEl.style.display = "none";
+            setStatus(sd.error || t("web_dev_blocked"), true);
+            return;
+          }
           if (sd.status === "approved") {
             stopPolling();
             const cr = await fetch("/auth/claim", {

@@ -514,7 +514,8 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 }
                 method == "GET" && path == "/download_selected" ->trackTransfer  {
                     val files = (query["files"] ?: emptyList()) + (query["p"] ?: emptyList())
-                    streamSelectedZip(out, files, showHidden = session.trusted && store.showHidden)
+                    val useRootZip = session.trusted && query["base"]?.firstOrNull() == "root"
+                    streamSelectedZip(out, files, showHidden = session.trusted && store.showHidden, useRoot = useRootZip)
                 }
                 method == "POST" && path == "/upload" -> trackTransfer {
                     if (!session.trusted) {
@@ -776,8 +777,14 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             "move", "copy" -> {
                 val storage = if (useRoot) root else active
                 val paths = jsonStringList("paths"); val destDir = obj.optString("dest_dir"); if (paths.any { AccessPolicy.isInternalPath(it) } || AccessPolicy.isInternalPath(destDir)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }
-                if (useRoot && paths.any { p -> val ext = File(p).extension.lowercase(Locale.ROOT).let { e -> if (e.isEmpty()) "" else ".$e" }; ext !in SecurityManager.IMAGE_EXTS && ext !in SecurityManager.VIDEO_EXTS }) {
-                    sendJson(out, 403, JSONObject().put("ok", false).put("msg", "Root move/copy allowed only for media files")); return
+                if (useRoot) {
+                    val isMedia: (String) -> Boolean = { p -> val ext = File(p).extension.lowercase(Locale.ROOT).let { e -> if (e.isEmpty()) "" else ".$e" }; ext in SecurityManager.IMAGE_EXTS || ext in SecurityManager.VIDEO_EXTS }
+                    val destInActive = AccessPolicy.relativePath(active, if (destDir.isBlank()) root else File(root, destDir)) != null
+                    val allInActive = destInActive && paths.all { p -> AccessPolicy.relativePath(active, File(root, p)) != null }
+                    val allMedia = paths.all(isMedia)
+                    if (!allInActive && !allMedia) {
+                        sendJson(out, 403, JSONObject().put("ok", false).put("msg", "Forbidden path outside active folder")); return
+                    }
                 }
                 val res = FileOps.moveOrCopyItems(storage, paths, destDir, op == "copy"); val prefix = activePrefix(storage); if (op == "move") { res.done.forEach { (o, n) -> store.renameEntryPrefix(toRootRel(prefix, o), toRootRel(prefix, n)) } }; if (res.done.isNotEmpty()) { val destPaths = res.done.map { File(storage, it.second).absolutePath }; val srcPaths = if (op == "move") res.done.map { File(storage, it.first).absolutePath } else emptyList(); FileOps.notifyMediaScannerAndWait(context, destPaths + srcPaths) }
                 mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache(); val code = when { res.failed.isEmpty() -> 200; res.done.isEmpty() -> 400; else -> 207 }; val failedArr = JSONArray(); for ((p, err) in res.failed) { failedArr.put(JSONObject().put("path", p).put("error", err)) }; sendJson(out, code, JSONObject().put("ok", res.failed.isEmpty()).put("done", JSONArray(res.done.map { it.first })).put("failed", failedArr))
@@ -790,6 +797,10 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 val rawPaths = jsonStringList("paths")
                 if (rawPaths.any { AccessPolicy.isInternalPath(it) }) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }
                 val rootPaths = if (useRoot) {
+                    val isMedia: (String) -> Boolean = { p -> val ext = File(p).extension.lowercase(Locale.ROOT).let { e -> if (e.isEmpty()) "" else ".$e" }; ext in SecurityManager.IMAGE_EXTS || ext in SecurityManager.VIDEO_EXTS }
+                    if (rawPaths.any { p -> AccessPolicy.relativePath(active, File(root, p)) == null && !isMedia(p) }) {
+                        sendJson(out, 403, JSONObject().put("ok", false).put("msg", "Forbidden path outside active folder")); return
+                    }
                     rawPaths
                 } else {
                     val prefix = activePrefix(active)
@@ -1083,9 +1094,10 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         streamZipEntries(out, "${folder.name.ifBlank { "archive" }}.zip", entries)
     }
 
-    private fun streamSelectedZip(out: OutputStream, relPaths: List<String>, showHidden: Boolean = false) {
-        val storage = activeStorage()
-        val hidden = store.hiddenItems.toSet(); val rootStorage = store.getRootStorageDir()
+    private fun streamSelectedZip(out: OutputStream, relPaths: List<String>, showHidden: Boolean = false, useRoot: Boolean = false) {
+        val rootStorage = store.getRootStorageDir()
+        val storage = if (useRoot) rootStorage else activeStorage()
+        val hidden = store.hiddenItems.toSet()
         val entries = mutableListOf<Pair<File, String>>()
         val seen = HashSet<String>()
         val rootCanon = storage.canonicalPath
@@ -1094,10 +1106,10 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             if (clean.isEmpty()) continue
             val cand = File(storage, clean)
             if (!SecurityManager.isWithinStorage(storage, cand) || !cand.exists()) continue
-            if (cand.isFile && !FileOps.isInternalHidden(cand.name) && AccessPolicy.canRead(storage, cand, hidden, showHidden, false, rootStorage)) {
+            if (cand.isFile && !FileOps.isInternalHidden(cand.name) && AccessPolicy.canRead(storage, cand, hidden, showHidden, useRoot, rootStorage)) {
                 val arc = cand.canonicalPath.removePrefix(rootCanon).trimStart(File.separatorChar).replace("\\", "/")
                 if (seen.add(arc)) entries.add(cand to arc)
-            } else if (cand.isDirectory) {
+            } else if (!useRoot && cand.isDirectory) {
                 cand.walkTopDown().onEnter { d -> val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name; !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden))) }.forEach { f ->
                     if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
                         val arc = f.canonicalPath.removePrefix(rootCanon).trimStart(File.separatorChar).replace("\\", "/")
