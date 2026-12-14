@@ -30,10 +30,10 @@ class SecurityManagerTest {
         val ip = "192.168.1.50"
         assertTrue(SecurityManager.checkAuthStartLimit(ip).first)
         assertFalse(SecurityManager.checkAuthStartLimit(ip).first)
-        SecurityManager.createChallenge("192.168.1.1", "PC1")
-        SecurityManager.createChallenge("192.168.1.2", "PC2")
-        SecurityManager.createChallenge("192.168.1.3", "PC3")
-        assertFalse(SecurityManager.checkAuthStartLimit("192.168.1.4").first)
+        for (i in 1..SecurityManager.MAX_PENDING_CHALLENGES) {
+            SecurityManager.createChallenge("192.168.1.$i", "PC$i")
+        }
+        assertFalse(SecurityManager.checkAuthStartLimit("192.168.1.99").first)
     }
 
     @Test
