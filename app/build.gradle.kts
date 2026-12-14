@@ -14,7 +14,7 @@ android {
         applicationId = "com.airshare.airshare"
         minSdk = 26
         targetSdk = 36
-        versionCode = ciRunNumber
+        versionCode = 1000 + ciRunNumber
         versionName = "2.1.0"
 
         vectorDrawables {

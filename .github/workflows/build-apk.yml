@@ -78,6 +78,10 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Verify Unsigned Release Build & Lint (R8)
+        if: steps.keystore.outputs.ready != 'true'
+        run: gradle lintVitalRelease assembleRelease --stacktrace
+
       - name: Build Signed Release AAB & APK
         if: steps.keystore.outputs.ready == 'true'
         env:
@@ -85,7 +89,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle bundleRelease assembleRelease --stacktrace
+        run: gradle lintVitalRelease bundleRelease assembleRelease --stacktrace
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v7

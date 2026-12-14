@@ -39,9 +39,11 @@ class HttpServer(
     private val mediaLibrary: MediaLibrary,
     private val onChallengeCreated: (AuthChallenge) -> Unit,
     private val onLockoutAlert: (String, Int) -> Unit,
-    private val onFolderChanged: (String) -> Unit,
     private val onTransferCompleted: () -> Unit,
 ) {
+    private data class DirEntryMeta(val file: File, val isDir: Boolean, val mtime: Long)
+    private data class DirListCacheEntry(val dirMtime: Long, val cachedAtMs: Long, val entries: List<DirEntryMeta>)
+
     @Volatile
     private var running = false
     private var serverSocket: ServerSocket? = null
@@ -49,12 +51,13 @@ class HttpServer(
     private var pool: ExecutorService? = null
     private val lastActivityMs = AtomicLong(System.currentTimeMillis())
     private val activeTransfers = java.util.concurrent.atomic.AtomicInteger(0)
-    private val ipConnections = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
-    private val ipPreAuthConnections = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private val ipConnections = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private val ipPreAuthConnections = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private val dirListCache = ConcurrentHashMap<String, DirListCacheEntry>()
     private val openSockets: MutableSet<Socket> = java.util.Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
-    private class HeaderTooLarge : java.io.IOException()
-private class PayloadTooLarge : java.io.IOException()
 
+    private class HeaderTooLarge : java.io.IOException()
+    private class PayloadTooLarge : java.io.IOException()
     private class ClientGoneException(cause: java.io.IOException) : java.io.IOException(cause)
 
     private class GuardedOutputStream(private val inner: OutputStream) : OutputStream() {
@@ -67,10 +70,49 @@ private class PayloadTooLarge : java.io.IOException()
         override fun flush() = guard { inner.flush() }
         override fun close() { try { inner.flush() } catch (_: java.io.IOException) { clientGone = true } }
     }
-private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.incrementAndGet(); touchActivity(); return try { block() } finally { activeTransfers.decrementAndGet(); touchActivity() } }
+
+    private inline fun <T> trackTransfer(block: () -> T): T {
+        activeTransfers.incrementAndGet()
+        touchActivity()
+        return try { block() } finally { activeTransfers.decrementAndGet(); touchActivity() }
+    }
+
+    private fun invalidateDirListCache() {
+        dirListCache.clear()
+    }
+
+    private fun tryAcquireIpSlot(
+        map: ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>,
+        ip: String,
+        limit: Int,
+    ): Boolean {
+        var acquired = false
+        map.compute(ip) { _, cur ->
+            val next = (cur?.get() ?: 0) + 1
+            if (next > limit) cur else {
+                acquired = true
+                java.util.concurrent.atomic.AtomicInteger(next)
+            }
+        }
+        return acquired
+    }
+
+    private fun releaseIpSlot(
+        map: ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>,
+        ip: String,
+    ) {
+        map.compute(ip) { _, cur ->
+            if (cur == null) null else {
+                val next = cur.decrementAndGet()
+                if (next <= 0) null else cur
+            }
+        }
+    }
 
     companion object {
         private const val MAX_UPLOAD_BYTES = 64L * 1024 * 1024 * 1024
+        private const val MAX_GUEST_HASH_BYTES = 256L * 1024 * 1024
+        private const val DIR_LIST_CACHE_TTL_MS = 3_000L
         private const val STREAM_BUF = 256 * 1024
         private const val ITEMS_PER_PAGE = 300
         private val liveSocketsByIp = ConcurrentHashMap<String, MutableSet<Socket>>()
@@ -88,8 +130,9 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 try { s.close() } catch (e: Exception) { AppLog.w("HttpServer", "close ip socket failed", e) }
             }
         }
-        }
-        private fun closeQuietly(c: java.io.Closeable?) { try { c?.close() } catch (e: Exception) { AppLog.w("HttpServer", "close failed", e) } }
+    }
+
+    private fun closeQuietly(c: java.io.Closeable?) { try { c?.close() } catch (e: Exception) { AppLog.w("HttpServer", "close failed", e) } }
     
     fun touchActivity() {
         lastActivityMs.set(System.currentTimeMillis())
@@ -107,11 +150,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         return try {
             val ss = ServerSocket()
             ss.reuseAddress = true
-            if (!bindIp.isNullOrBlank()) {
-                ss.bind(java.net.InetSocketAddress(InetAddress.getByName(bindIp), port), 64)
-            } else {
-                ss.bind(java.net.InetSocketAddress(port), 64)
-            }
+            ss.bind(java.net.InetSocketAddress(InetAddress.getByName(bindIp), port), 64)
             serverSocket = ss
             running = true
             pool = java.util.concurrent.ThreadPoolExecutor(
@@ -243,9 +282,6 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
 
     private fun deviceIdFrom(cookies: Map<String, String>): String =
         cookies["airshare_dev"]?.takeIf { SecurityManager.isValidDeviceId(it) } ?: SecurityManager.randomHex(16)
-    private fun clientFp(ip: String, headers: Map<String, String>): String =
-            SettingsStore.sha256Hex(ip + "|" + detectDeviceLabel(headers["user-agent"]))
-            
     private fun activePrefix(storage: File): String =
         AccessPolicy.relativePath(store.getRootStorageDir(), storage).orEmpty()
 
@@ -262,16 +298,13 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         try { sock.soTimeout = 10_000 } catch (e: Exception) { AppLog.w("HttpServer", "cleanup", e) }
        
         val ip = sock.inetAddress?.hostAddress?.substringBefore("%") ?: "unknown"
-        val ipCount = ipConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
-        if (ipCount.incrementAndGet() > 16) {
-            ipCount.decrementAndGet()
+        if (!tryAcquireIpSlot(ipConnections, ip, 16)) {
             openSockets.remove(sock); closeQuietly(sock)
             return
         }
-        var unauthCount: java.util.concurrent.atomic.AtomicInteger? = ipPreAuthConnections.computeIfAbsent(ip) { java.util.concurrent.atomic.AtomicInteger(0) }
-        if (unauthCount!!.incrementAndGet() > 12) {
-            unauthCount.decrementAndGet()
-            ipCount.decrementAndGet()
+        var heldPreAuth = tryAcquireIpSlot(ipPreAuthConnections, ip, 12)
+        if (!heldPreAuth) {
+            releaseIpSlot(ipConnections, ip)
             openSockets.remove(sock); closeQuietly(sock)
             return
         }
@@ -281,10 +314,6 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             val out = BufferedOutputStream(sock.getOutputStream(), 65536)
             val headerDeadlineNs = System.nanoTime() + 15_000_000_000L
             val reqLine = readLine(ins, headerDeadlineNs) ?: return
-            if (reqLine.length > 16384) {
-                sendText(out, 431, "Request Header Fields Too Large", "Header too large")
-                return
-            }
             val parts = reqLine.split(" ")
             if (parts.size < 2) return
             val method = parts[0].uppercase(Locale.ROOT)
@@ -299,10 +328,6 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                     return
                 }
                 val line = readLine(ins, headerDeadlineNs) ?: break
-                if (line.length > 16384) {
-                    sendText(out, 431, "Request Header Fields Too Large", "Header too large")
-                    return
-                }
                 if (line.isEmpty()) break
                 headerBytes += line.length
                 headerCount++
@@ -417,8 +442,10 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 }
                 return
             }
-            unauthCount?.decrementAndGet()
-            unauthCount = null
+            if (heldPreAuth) {
+                releaseIpSlot(ipPreAuthConnections, ip)
+                heldPreAuth = false
+            }
             sock.soTimeout = 60_000
 
             touchActivity()
@@ -480,6 +507,8 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                     val f = File(activeStorage(), rel)
                     if (!f.isFile || !AccessPolicy.canRead(activeStorage(), f, store.hiddenItems.toSet(), session.trusted && store.showHidden, false, store.getRootStorageDir())) {
                         sendJson(out, 404, JSONObject().put("error", "Not found"))
+                    } else if (!session.trusted && f.length() > MAX_GUEST_HASH_BYTES) {
+                        sendJson(out, 413, JSONObject().put("error", "File too large for guest hash"))
                     } else {
                         val sha = SecurityManager.computeCachedSha256(f)
                         sendJson(out, 200, JSONObject().put("name", f.name).put("sha256", sha))
@@ -536,8 +565,9 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         } catch (_: HeaderTooLarge) { try { sendText(BufferedOutputStream(sock.getOutputStream()), 431, "Request Header Fields Too Large", "Header too large") } catch (e: Exception) { AppLog.w("HttpServer", "cleanup", e) } } catch (_: PayloadTooLarge) { try { sendText(BufferedOutputStream(sock.getOutputStream()), 413, "Payload Too Large", "Payload too large") } catch (e: Exception) { AppLog.w("HttpServer", "cleanup", e) } } catch (e: Exception) { AppLog.w("HttpServer", "request failed", e)
         } finally {
             unregisterSocket(ip, sock)
-            openSockets.remove(sock); unauthCount?.let { if (it.decrementAndGet() <= 0) ipPreAuthConnections.remove(ip, it) }
-            if (ipCount.decrementAndGet() <= 0) ipConnections.remove(ip, ipCount)
+            openSockets.remove(sock)
+            if (heldPreAuth) releaseIpSlot(ipPreAuthConnections, ip)
+            releaseIpSlot(ipConnections, ip)
             closeQuietly(sock)
         }
     }
@@ -595,15 +625,15 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         val raw = readBodyBytes(ins, headers, 8192).toString(Charsets.UTF_8)
         val obj = try { JSONObject(raw.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
         val mode = obj.optString("mode", "biometric"); val actionCheck = obj.optString("action", "login"); if (actionCheck != "login" || mode !in setOf("biometric", "pairs")) { sendJson(out, 400, JSONObject().put("error", "Invalid auth parameters")); return }; val authCookies = parseCookies(headers["cookie"]); val devId = deviceIdFrom(authCookies)
-        val fp = clientFp(ip, headers)
         val trustedNow = store.isDeviceTrusted(devId)
         val effectiveMode = if (trustedNow) mode else "pairs"
         val ch = SecurityManager.createChallenge(
             ip = ip,
             device = detectDeviceLabel(headers["user-agent"]),
-            mode = effectiveMode, deviceId = devId,
+            mode = effectiveMode,
             action = "login",
-            targetFolderKey = "", knownTrusted = trustedNow, clientFp = fp,
+            deviceId = devId,
+            knownTrusted = trustedNow,
         )
         AppLog.w("HttpServer", "auth/start challenge=${ch.id} ip=$ip mode=$effectiveMode knownTrusted=$trustedNow"); onChallengeCreated(ch)
         sendJson(
@@ -627,8 +657,8 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             return
         }
         SecurityManager.clearAuthFailures(ip)
-        if (ch.trusted) { if (ch.deviceId.isNotBlank()) store.trustDevice(ch.deviceId); if (ch.clientFp.isNotBlank()) store.trustClient(ch.clientFp) }
-        val tok = SecurityManager.createSessionToken(ip, store.password, ch.trusted, ch.deviceId, ch.clientFp); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = if (ch.deviceId.isNotBlank()) "$authCookie\r\nSet-Cookie: airshare_dev=${ch.deviceId}; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000" else authCookie
+        if (ch.trusted && ch.deviceId.isNotBlank()) store.trustDevice(ch.deviceId)
+        val tok = SecurityManager.createSessionToken(ip, store.password, ch.trusted, ch.deviceId); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = if (ch.deviceId.isNotBlank()) "$authCookie\r\nSet-Cookie: airshare_dev=${ch.deviceId}; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000" else authCookie
         sendJson(
             out,
             200,
@@ -649,9 +679,9 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
 
         if (SecurityManager.constantTimeEquals(provided, store.password)) {
             SecurityManager.clearAuthFailures(ip)
-            val devId = deviceIdFrom(parseCookies(headers["cookie"])); val fp = clientFp(ip, headers); val startTrusted = store.isDeviceTrusted(devId)
-            if (!startTrusted) { val ch = SecurityManager.createChallenge(ip = ip, device = detectDeviceLabel(headers["user-agent"]), mode = "biometric", action = "role_select", targetFolderKey = store.activeFolderKey, deviceId = devId, knownTrusted = false, clientFp = fp); AppLog.w("HttpServer", "login role_select challenge=${ch.id} ip=$ip"); onChallengeCreated(ch) }
-            val tok = SecurityManager.createSessionToken(ip, store.password, trusted = startTrusted, deviceId = devId, clientFp = fp); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = "$authCookie\r\nSet-Cookie: airshare_dev=$devId; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000"
+            val devId = deviceIdFrom(parseCookies(headers["cookie"])); val startTrusted = store.isDeviceTrusted(devId)
+            if (!startTrusted) { val ch = SecurityManager.createChallenge(ip = ip, device = detectDeviceLabel(headers["user-agent"]), mode = "biometric", action = "role_select", deviceId = devId, knownTrusted = false); AppLog.w("HttpServer", "login role_select challenge=${ch.id} ip=$ip"); onChallengeCreated(ch) }
+            val tok = SecurityManager.createSessionToken(ip, store.password, trusted = startTrusted, deviceId = devId); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = "$authCookie\r\nSet-Cookie: airshare_dev=$devId; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000"
             sendJson(
                 out,
                 200,
@@ -683,21 +713,46 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         val prefix = activePrefix(storage)
         val rootDir = store.getRootStorageDir()
 
-        val rawFiles = dir.listFiles()?.filter { f ->
-            val n = f.name
-            if (FileOps.isInternalHidden(n) || n.startsWith(".")) return@filter false
-            val relItem = if (relDir.isEmpty()) n else "$relDir/$n"
-            if (!showHidden && AccessPolicy.isHiddenPath(toRootRel(prefix, relItem), hiddenSet)) return@filter false
-            true
-        } ?: emptyList()
+        val cacheKey = try { dir.canonicalPath } catch (_: Exception) { dir.absolutePath }
+        val dirMtime = dir.lastModified()
+        val nowMs = System.currentTimeMillis()
+        val cached = dirListCache[cacheKey]
+        val allEntries = if (cached != null && cached.dirMtime == dirMtime && (nowMs - cached.cachedAtMs) <= DIR_LIST_CACHE_TTL_MS) {
+            cached.entries
+        } else {
+            val scanned = dir.listFiles()?.mapNotNull { f ->
+                val n = f.name
+                if (FileOps.isInternalHidden(n) || n.startsWith(".")) null
+                else DirEntryMeta(f, f.isDirectory, f.lastModified())
+            } ?: emptyList()
+            if (dirListCache.size > 64) dirListCache.clear()
+            dirListCache[cacheKey] = DirListCacheEntry(dirMtime, nowMs, scanned)
+            scanned
+        }
 
-        val sortKey = query["sort"]?.firstOrNull() ?: "date"; val desc = (query["order"]?.firstOrNull() ?: if (sortKey == "name") "asc" else "desc") == "desc"; val mt = rawFiles.associateWith { it.lastModified() }; val sz = rawFiles.associateWith { if (it.isDirectory) 0L else it.length() }; val byKey = Comparator<File> { a, b -> if (a.isDirectory != b.isDirectory) return@Comparator if (a.isDirectory) -1 else 1; if (a.isDirectory) return@Comparator a.name.compareTo(b.name, ignoreCase = true); val r = when (sortKey) { "name" -> a.name.compareTo(b.name, ignoreCase = true); "size" -> sz.getValue(a).compareTo(sz.getValue(b)); else -> mt.getValue(a).compareTo(mt.getValue(b)) }; if (desc) -r else r }; val sorted = rawFiles.sortedWith(
-            compareBy<File>(
-                { f ->
-                    val relItem = if (relDir.isEmpty()) f.name else "$relDir/${f.name}"
-                    !(toRootRel(prefix, relItem) in favorites)
-                },
-                 ).then(byKey),
+        val visibleEntries = if (showHidden || hiddenSet.isEmpty()) allEntries else allEntries.filter { entry ->
+            val relItem = if (relDir.isEmpty()) entry.file.name else "$relDir/${entry.file.name}"
+            !AccessPolicy.isHiddenPath(toRootRel(prefix, relItem), hiddenSet)
+        }
+
+        val sortKey = query["sort"]?.firstOrNull() ?: "date"
+        val desc = (query["order"]?.firstOrNull() ?: if (sortKey == "name") "asc" else "desc") == "desc"
+        val sizesForSort = if (sortKey == "size") visibleEntries.associateWith { if (it.isDir) 0L else it.file.length() } else null
+        val byKey = Comparator<DirEntryMeta> { a, b ->
+            if (a.isDir != b.isDir) return@Comparator if (a.isDir) -1 else 1
+            if (a.isDir) return@Comparator a.file.name.compareTo(b.file.name, ignoreCase = true)
+            val r = when (sortKey) {
+                "name" -> a.file.name.compareTo(b.file.name, ignoreCase = true)
+                "size" -> (sizesForSort?.get(a) ?: 0L).compareTo(sizesForSort?.get(b) ?: 0L)
+                else -> a.mtime.compareTo(b.mtime)
+            }
+            if (desc) -r else r
+        }
+        val sorted = visibleEntries.sortedWith(
+            compareBy<DirEntryMeta> { e ->
+                val relItem = if (relDir.isEmpty()) e.file.name else "$relDir/${e.file.name}"
+                !(toRootRel(prefix, relItem) in favorites)
+            }.then(byKey),
         )
 
         val total = sorted.size
@@ -707,9 +762,10 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         val pageSlice = if (start < total) sorted.subList(start, (start + ITEMS_PER_PAGE).coerceAtMost(total)) else emptyList()
 
         val itemsArr = JSONArray()
-        for (f in pageSlice) {
+        for (entry in pageSlice) {
+            val f = entry.file
             val relItem = if (relDir.isEmpty()) f.name else "$relDir/${f.name}"
-            val isDir = f.isDirectory
+            val isDir = entry.isDir
             val dot = f.name.lastIndexOf('.')
             val ext = if (!isDir && dot >= 0) f.name.substring(dot).lowercase(Locale.ROOT) else ""
             val kind = when {
@@ -718,13 +774,14 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 ext in SecurityManager.VIDEO_EXTS -> "video"
                 else -> "file"
             }
+            val sizeVal = if (isDir) 0L else (sizesForSort?.get(entry) ?: f.length())
             itemsArr.put(
                 JSONObject()
                     .put("name", f.name)
                     .put("rel_path", relItem)
                     .put("is_dir", isDir)
-                    .put("size_str", if (isDir) AppI18n.tr(context, "web_folder", lang) else SettingsStore.formatSize(f.length()))
-                    .put("kind", kind).put("mtime", f.lastModified() / 1000L)
+                    .put("size_str", if (isDir) AppI18n.tr(context, "web_folder", lang) else SettingsStore.formatSize(sizeVal))
+                    .put("kind", kind).put("mtime", entry.mtime / 1000L)
                     .put("fav", toRootRel(prefix, relItem) in favorites),
             )
         }
@@ -772,7 +829,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         when (op) {
             "rename" -> {
                 val oldPath = obj.optString("path"); val newName = obj.optString("new_name"); if (AccessPolicy.isInternalPath(oldPath) || AccessPolicy.isInternalPath(newName)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.renameItem(active, oldPath, newName)
-                if (ok) { FileOps.invalidateRecentCache(); val prefix = activePrefix(active); val oldFile = File(active, oldPath); val newFile = File(oldFile.parentFile ?: active, msg); val oldRel = AccessPolicy.relativePath(active, oldFile); val newRel = AccessPolicy.relativePath(active, newFile); if (!oldRel.isNullOrBlank() && !newRel.isNullOrBlank()) { val oldRootRel = toRootRel(prefix, oldRel); val newRootRel = toRootRel(prefix, newRel); store.renameEntryPrefix(oldRootRel, newRootRel); FileOps.notifyMediaScanner(context, listOf(oldFile.absolutePath, newFile.absolutePath)) } }; sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
+                if (ok) { FileOps.invalidateRecentCache(); invalidateDirListCache(); val prefix = activePrefix(active); val oldFile = File(active, oldPath); val newFile = File(oldFile.parentFile ?: active, msg); val oldRel = AccessPolicy.relativePath(active, oldFile); val newRel = AccessPolicy.relativePath(active, newFile); if (!oldRel.isNullOrBlank() && !newRel.isNullOrBlank()) { val oldRootRel = toRootRel(prefix, oldRel); val newRootRel = toRootRel(prefix, newRel); store.renameEntryPrefix(oldRootRel, newRootRel); FileOps.notifyMediaScanner(context, listOf(oldFile.absolutePath, newFile.absolutePath)) } }; sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
             }
             "move", "copy" -> {
                 val storage = if (useRoot) root else active
@@ -787,7 +844,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                     }
                 }
                 val res = FileOps.moveOrCopyItems(storage, paths, destDir, op == "copy"); val prefix = activePrefix(storage); if (op == "move") { res.done.forEach { (o, n) -> store.renameEntryPrefix(toRootRel(prefix, o), toRootRel(prefix, n)) } }; if (res.done.isNotEmpty()) { val destPaths = res.done.map { File(storage, it.second).absolutePath }; val srcPaths = if (op == "move") res.done.map { File(storage, it.first).absolutePath } else emptyList(); FileOps.notifyMediaScannerAndWait(context, destPaths + srcPaths) }
-                mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache(); val code = when { res.failed.isEmpty() -> 200; res.done.isEmpty() -> 400; else -> 207 }; val failedArr = JSONArray(); for ((p, err) in res.failed) { failedArr.put(JSONObject().put("path", p).put("error", err)) }; sendJson(out, code, JSONObject().put("ok", res.failed.isEmpty()).put("done", JSONArray(res.done.map { it.first })).put("failed", failedArr))
+                mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache(); invalidateDirListCache(); val code = when { res.failed.isEmpty() -> 200; res.done.isEmpty() -> 400; else -> 207 }; val failedArr = JSONArray(); for ((p, err) in res.failed) { failedArr.put(JSONObject().put("path", p).put("error", err)) }; sendJson(out, code, JSONObject().put("ok", res.failed.isEmpty()).put("done", JSONArray(res.done.map { it.first })).put("failed", failedArr))
             }
             "mkdir" -> {
                 val dir = obj.optString("dir"); val name = obj.optString("name"); if (AccessPolicy.isInternalPath(dir) || AccessPolicy.isInternalPath(name)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.createFolder(active, dir, name)
@@ -811,13 +868,13 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 }
                 val moved = FileOps.moveToTrash(root, rootPaths)
                 if (moved.isNotEmpty()) FileOps.notifyMediaScannerAndWait(context, moved.map { File(root, it).absolutePath })
-                mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache()
+                mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache(); invalidateDirListCache()
                 sendJson(out, if (moved.isNotEmpty()) 200 else 400, JSONObject().put("ok", moved.isNotEmpty()).put("moved", JSONArray(moved)))
             }
             "restore" -> {
                 val restored = FileOps.restoreFromTrash(root, jsonStringList("ids"))
                 if (restored.isNotEmpty()) FileOps.notifyMediaScanner(context, restored.map { File(root, it).absolutePath })
-                mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache()
+                mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache(); invalidateDirListCache()
                 sendJson(out, if (restored.isNotEmpty()) 200 else 400, JSONObject().put("ok", restored.isNotEmpty()))
             }
             "purge" -> {
@@ -837,7 +894,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 val list = store.favorites.toMutableList()
                 if (rootRel in list) list.remove(rootRel) else list.add(rootRel)
                 store.favorites = list
-                FileOps.invalidateRecentCache()
+                FileOps.invalidateRecentCache(); invalidateDirListCache()
                 sendJson(out, 200, JSONObject().put("ok", true))
             }
             "hide" -> {
@@ -849,7 +906,7 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 val list = store.hiddenItems.toMutableList()
                 val legacyName = File(active, relActive).name; val legacyHit = list.contains(relActive) || list.contains(legacyName); if (rootRel in list || legacyHit) { list.remove(rootRel); list.remove(relActive); list.remove(legacyName) } else { list.add(rootRel) }
                 store.hiddenItems = list
-                FileOps.invalidateRecentCache()
+                FileOps.invalidateRecentCache(); invalidateDirListCache()
                 sendJson(out, 200, JSONObject().put("ok", true))
             }
             "show_hidden", "toggle_hidden" -> {
@@ -940,18 +997,24 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
                 return
             }
             val dest = SecurityManager.reserveUniqueFile(targetDir, filename)
-            dest.delete()
-            if (!tmpFile.renameTo(dest)) {
+            try {
+                java.nio.file.Files.move(
+                    tmpFile.toPath(),
+                    dest.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: Exception) {
                 tmpFile.copyTo(dest, overwrite = true)
                 tmpFile.delete()
             }
             FileOps.notifyMediaScanner(context, listOf(dest.absolutePath))
-            mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache()
+            mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache(); invalidateDirListCache()
             val lbl = AppI18n.tr(context, "uploaded", store.language)
             AppState.recordTransfer("${dest.name} ($lbl • ${SettingsStore.formatSize(received)})", "upload")
             onTransferCompleted()
             sendText(out, 200, "OK", "OK", extraHeaders = mapOf("X-Verified-SHA256" to actualSha))
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLog.w("HttpServer", "upload failed", e)
             tmpFile.delete()
             sendText(out, 500, "Internal Server Error", "Upload error")
         }
@@ -1084,10 +1147,10 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             return
         }
         val entries = mutableListOf<Pair<File, String>>()
-        val parentPath = folder.parentFile?.canonicalPath ?: storage.canonicalPath
+        val parentAbs = folder.parentFile?.absolutePath ?: storage.absolutePath
         folder.walkTopDown().onEnter { d -> val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name; !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden))) }.forEach { f ->
             if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
-                val arc = f.canonicalPath.removePrefix(parentPath).trimStart(File.separatorChar).replace("\\", "/")
+                val arc = f.absolutePath.removePrefix(parentAbs).trimStart(File.separatorChar).replace("\\", "/")
                 entries.add(f to arc)
             }
         }
@@ -1100,19 +1163,19 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
         val hidden = store.hiddenItems.toSet()
         val entries = mutableListOf<Pair<File, String>>()
         val seen = HashSet<String>()
-        val rootCanon = storage.canonicalPath
+        val rootAbs = storage.absolutePath
         for (raw in relPaths) {
             val clean = raw.replace("\u0000", "").replace("\\", "/").trimStart('/')
             if (clean.isEmpty()) continue
             val cand = File(storage, clean)
             if (!SecurityManager.isWithinStorage(storage, cand) || !cand.exists()) continue
             if (cand.isFile && !FileOps.isInternalHidden(cand.name) && AccessPolicy.canRead(storage, cand, hidden, showHidden, useRoot, rootStorage)) {
-                val arc = cand.canonicalPath.removePrefix(rootCanon).trimStart(File.separatorChar).replace("\\", "/")
+                val arc = cand.absolutePath.removePrefix(rootAbs).trimStart(File.separatorChar).replace("\\", "/")
                 if (seen.add(arc)) entries.add(cand to arc)
             } else if (!useRoot && cand.isDirectory) {
                 cand.walkTopDown().onEnter { d -> val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name; !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden))) }.forEach { f ->
                     if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
-                        val arc = f.canonicalPath.removePrefix(rootCanon).trimStart(File.separatorChar).replace("\\", "/")
+                        val arc = f.absolutePath.removePrefix(rootAbs).trimStart(File.separatorChar).replace("\\", "/")
                         if (seen.add(arc)) entries.add(f to arc)
                     }
                 }
@@ -1194,7 +1257,8 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             writeHeaders(out, 200, "OK", ctype, bytes.size.toLong(), mapOf("Cache-Control" to "private, max-age=3600"))
             out.write(bytes)
             out.flush()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLog.w("HttpServer", "asset not found: $clean", e)
             sendText(out, 404, "Not Found", "Asset not found")
         }
     }
@@ -1204,17 +1268,23 @@ private inline fun <T> trackTransfer(block: () -> T): T { activeTransfers.increm
             val raw = context.assets.open(assetPath).bufferedReader(Charsets.UTF_8).use { it.readText() }
             val i18nJson = AppI18n.rawJson(context, lang)
             val theme = if (store.themeMode == "light") "light" else "dark"
+            val cspNonce = SecurityManager.randomHex(16)
             val rendered = raw
                 .replace("__INIT_LANG__", lang)
                 .replace("__INIT_THEME__", theme)
                 .replace("__INIT_I18N__", i18nJson)
+                .replace("__CSP_NONCE__", cspNonce)
             val bytes = rendered.toByteArray(Charsets.UTF_8)
-            val respHeaders = mutableMapOf("Cache-Control" to "no-store")
+            val respHeaders = mutableMapOf(
+                "Cache-Control" to "no-store",
+                "Content-Security-Policy" to "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-$cspNonce'; frame-ancestors 'self'",
+            )
             respHeaders.putAll(extraHeaders)
             writeHeaders(out, code, if (code == 200) "OK" else "Error", "text/html; charset=utf-8", bytes.size.toLong(), respHeaders)
             out.write(bytes)
             out.flush()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppLog.w("HttpServer", "UI asset failed: $assetPath", e)
             sendText(out, 500, "Error", "UI asset missing")
         }
     }

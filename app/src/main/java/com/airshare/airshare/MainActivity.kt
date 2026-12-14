@@ -95,7 +95,9 @@ import com.airshare.airshare.ui.OriginalHeader
 import com.airshare.airshare.ui.OriginalModalDialog
 import com.airshare.airshare.ui.RadarHeroCard
 import com.airshare.airshare.ui.RecentTransfersCard
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 class MainActivity : FragmentActivity() {
@@ -206,7 +208,6 @@ startActivity(fallback)
                     )
                     if (ok && trusted) {
                         store.trustDevice(challenge.deviceId)
-                        if (challenge.clientFp.isNotBlank()) store.trustClient(challenge.clientFp)
                     }
                     AppState.setPendingChallenge(null)
                     AppState.bumpDevices()
@@ -262,7 +263,7 @@ startActivity(fallback)
         var currentPin by remember { mutableStateOf(store.password) }
         var currentPort by remember { mutableIntStateOf(store.port) }
         var autoOffMin by remember { mutableIntStateOf(store.autoOffMinutes) }
-        var wifiIp by remember { mutableStateOf(store.getWifiIp()) }
+        var wifiIp by remember { mutableStateOf<String?>(null) }
 
         var showFilesModal by remember { mutableStateOf(false) }
         var showDevicesModal by remember { mutableStateOf(false) }
@@ -316,15 +317,18 @@ startActivity(fallback)
             AppState.clearToast()
         }
 
-        val storageStats = remember(serverRunning, history.size) { store.getStorageStats() }
+        var storageStats by remember { mutableStateOf(StorageStats(0.0, 0.0, 0f)) }
+        LaunchedEffect(serverRunning, history.size) {
+            storageStats = withContext(Dispatchers.IO) { store.getStorageStats() }
+        }
         val devName = remember { store.getDeviceName() }
         var hasFullPerm by remember { mutableStateOf(store.hasFullStoragePermission()) }
-                var hasNotifPerm by remember { mutableStateOf(hasNotificationPermission()) }
+        var hasNotifPerm by remember { mutableStateOf(hasNotificationPermission()) }
         val rTick by resumeTick
         LaunchedEffect(rTick) {
             hasFullPerm = store.hasFullStoragePermission()
-                    hasNotifPerm = hasNotificationPermission()
-            wifiIp = store.getWifiIp()
+            hasNotifPerm = hasNotificationPermission()
+            wifiIp = withContext(Dispatchers.IO) { store.getWifiIp() }
         }
         
         AirShareTheme(darkTheme = darkTheme) {
@@ -431,10 +435,13 @@ startActivity(fallback)
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(15.dp))
                                     .clickable {
-                                        wifiIp = store.getWifiIp()
-                                        if (!serverRunning && wifiIp == null) showWifiModal = true
-                                        else if (serverRunning) AirShareForegroundService.stop(this@MainActivity)
-                                        else AirShareForegroundService.start(this@MainActivity)
+                                        scope.launch {
+                                            val ipNow = withContext(Dispatchers.IO) { store.getWifiIp() }
+                                            wifiIp = ipNow
+                                            if (!serverRunning && ipNow == null) showWifiModal = true
+                                            else if (serverRunning) AirShareForegroundService.stop(this@MainActivity)
+                                            else AirShareForegroundService.start(this@MainActivity)
+                                        }
                                     },
                                 shape = RoundedCornerShape(15.dp),
                                 color = palette.drawerCard,
@@ -586,8 +593,11 @@ startActivity(fallback)
                             wifiLabel = if (wifiIp != null) t("wifi_online") else t("no_wifi"),
                             palette = palette,
                             onWifiClick = {
-                                wifiIp = store.getWifiIp()
-                                if (wifiIp == null) showWifiModal = true
+                                scope.launch {
+                                    val ipNow = withContext(Dispatchers.IO) { store.getWifiIp() }
+                                    wifiIp = ipNow
+                                    if (ipNow == null) showWifiModal = true
+                                }
                             },
                         )
 
@@ -642,13 +652,16 @@ startActivity(fallback)
                             addressText = if (serverRunning && serverUrl.isNotBlank()) serverUrl else t("tap_to_start_port", "port" to currentPort),
                             httpWarnText = t("http_warn"),
                             onToggleServer = {
-                                wifiIp = store.getWifiIp()
-                                if (!serverRunning && wifiIp == null) {
-                                    showWifiModal = true
-                                } else if (serverRunning) {
-                                    AirShareForegroundService.stop(this@MainActivity)
-                                } else {
-                                    AirShareForegroundService.start(this@MainActivity)
+                                scope.launch {
+                                    val ipNow = withContext(Dispatchers.IO) { store.getWifiIp() }
+                                    wifiIp = ipNow
+                                    if (!serverRunning && ipNow == null) {
+                                        showWifiModal = true
+                                    } else if (serverRunning) {
+                                        AirShareForegroundService.stop(this@MainActivity)
+                                    } else {
+                                        AirShareForegroundService.start(this@MainActivity)
+                                    }
                                 }
                             },
                             onCopyAddress = {
@@ -696,7 +709,7 @@ startActivity(fallback)
                     challenge = ch,
                     palette = palette,
                     tr = { k, a -> AppI18n.tr(this@MainActivity, k, lang, *a) },
-                    folderName = folderTitle(ch.targetFolderKey),
+                    folderName = folderTitle(activeFolder),
                     canUseBiometrics = canUseBiometrics(),
                     onBiometricClick = { trusted -> launchBiometricPrompt(ch, lang, trusted) },
                     onPairClick = { code, trusted ->
@@ -706,9 +719,8 @@ startActivity(fallback)
                             approve = true,
                             trusted = trusted,
                         )
-                        if (ok && trusted){
-                         store.trustDevice(ch.deviceId)
-                        if (ch.clientFp.isNotBlank()) store.trustClient(ch.clientFp)
+                        if (ok && trusted) {
+                            store.trustDevice(ch.deviceId)
                         }
                         AppState.setPendingChallenge(null)
                         if (!ok && status == "mismatch") SecurityManager.registerAuthFailure(ch.ip)
@@ -820,14 +832,11 @@ startActivity(fallback)
                                             selected = isTrusted,
                                             onClick = {
                                                 val devIds = SecurityManager.getDeviceIdsForIp(cleanIp)
-                                                val fps = SecurityManager.getClientFpsForIp(cleanIp)
                                                 SecurityManager.setIpTrusted(cleanIp, !isTrusted)
                                                 if (isTrusted) {
                                                     store.revokeDevices(devIds)
-                                                    store.revokeClients(fps)
                                                 } else {
                                                     store.trustDevices(devIds)
-                                                    store.trustClients(fps)
                                                 }
                                                 AppState.bumpDevices()
                                             },
@@ -836,13 +845,11 @@ startActivity(fallback)
                                         OutlinedButton(
                                             onClick = {
                                                 val deviceIds = SecurityManager.getDeviceIdsForIp(cleanIp)
-                                                val clientFps = SecurityManager.getClientFpsForIp(cleanIp)
                                                 SecurityManager.setIpDisconnected(cleanIp, !isDisc)
-                                               if (!isDisc) {
+                                                if (!isDisc) {
                                                     store.revokeDevices(deviceIds)
-                                                    store.revokeClients(clientFps)
                                                     com.airshare.airshare.server.HttpServer.closeSocketsForIp(cleanIp)
-                                        }                
+                                                }                
                                                 AppState.bumpDevices()
                                             },
                                         ) {

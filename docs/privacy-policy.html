@@ -15,6 +15,7 @@
     h2 { margin-top: 26px; font-size: 1.18rem; color: var(--accent); }
     ul { padding-left: 20px; }
     li { margin-bottom: 8px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; padding: 1px 5px; border-radius: 5px; background: rgba(148,163,184,0.16); }
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
     footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.85rem; }
@@ -23,7 +24,7 @@
 <body>
   <main>
     <h1>Privacy Policy — AirShare PC</h1>
-    <div class="meta">Last updated: December 2026 &middot; Developer: JackBrownUA</div>
+    <div class="meta">Last updated: December 2026 &middot; Developer: JackBrownUA &middot; Contact: [INSERT_EMAIL_HERE]</div>
 
     <h2>Summary</h2>
     <p>AirShare PC does not collect, transmit to external servers, sell, or share personal data. The app has no user accounts, no advertising, no analytics, and no third-party tracking SDKs.</p>
@@ -34,15 +35,27 @@
     <h2>Data Processed Locally on Your Device</h2>
     <ul>
       <li><strong>Files and folders in device storage:</strong> Read, listed, uploaded, moved, or deleted only when an authenticated browser on your local network explicitly requests the action.</li>
-      <li><strong>App settings:</strong> Server port, interface language, shared folder, PIN, favorites, hidden items, and SHA-256 hashes of trusted browser device IDs are stored locally in private Android app storage.</li>
+      <li><strong>App settings and trusted devices:</strong> Server port, interface language, shared folder, PIN, favorites, hidden items, and SHA-256 hashes of trusted browser device IDs are stored locally in private Android app storage. Trusted devices can be revoked at any time from the Devices menu inside the app.</li>
       <li><strong>Connected device information:</strong> Local IP address and browser OS label are displayed inside the app so you can approve, restrict, or disconnect connected browsers.</li>
     </ul>
+
+    <h2>Cookies &amp; Local Browser Storage</h2>
+    <p>When you open the local web interface in a browser on your network, AirShare PC sets only strictly necessary first-party local cookies:</p>
+    <ul>
+      <li><code>airshare_auth</code> (HttpOnly session cookie, valid up to 12 hours or until logout/server stop) to keep your authenticated local session active.</li>
+      <li><code>airshare_dev</code> (HttpOnly random device identifier cookie, stored for up to 1 year) so your phone can recognize a browser you explicitly marked as Trusted.</li>
+      <li><code>airshare_lang</code> and <code>airshare_app_lang</code> (interface language cookies) to keep the web UI language synchronized with the phone app.</li>
+    </ul>
+    <p>No tracking, advertising, or third-party cookies are used.</p>
+
+    <h2>Children&rsquo;s Privacy</h2>
+    <p>AirShare PC is a general-purpose local file-transfer utility and is not directed to children under 13 (or the applicable age of digital consent in your jurisdiction). The app does not knowingly collect any personal information from children.</p>
 
     <h2>Local Network Security Notice</h2>
     <p>Connections inside your local Wi-Fi or hotspot use plain HTTP without TLS encryption. Use AirShare PC only on trusted private networks such as home Wi-Fi or your personal mobile hotspot.</p>
 
     <h2>Contact</h2>
-    <p>For privacy questions or support, open an issue on the project repository: <a href="https://github.com/JackBrownUA/AirSharePC-/issues">github.com/JackBrownUA/AirSharePC-/issues</a>.</p>
+    <p>For privacy questions or support, email <strong>[INSERT_EMAIL_HERE]</strong> or open an issue on the project repository: <a href="https://github.com/JackBrownUA/AirSharePC-/issues">github.com/JackBrownUA/AirSharePC-/issues</a>.</p>
 
     <footer>Crafted by JackBrownUA &bull; AirShare PC</footer>
   </main>

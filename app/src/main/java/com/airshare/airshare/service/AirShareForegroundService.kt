@@ -48,7 +48,7 @@ class AirShareForegroundService : Service() {
         private const val CH_FG = "airshare_fg_channel"
         private const val CH_ALERTS = "airshare_alerts_channel"
         private const val NOTIF_FG_ID = 1001
-        private const val NOTIF_AUTH_ID = 2001
+        private const val NOTIF_AUTH_ID = 3000
         private const val NOTIF_LOCKOUT_ID = 2002
         private const val NOTIF_TIMEOUT_ID = 1003
         private const val WATCHER_INTERVAL_MS = 3_000L
@@ -134,7 +134,6 @@ class AirShareForegroundService : Service() {
             mediaLibrary = mediaLibrary,
             onChallengeCreated = { ch -> handleIncomingChallenge(ch) },
             onLockoutAlert = { ipAddr, attempts -> sendLockoutNotification(ipAddr, attempts) },
-            onFolderChanged = { updateForegroundNotification() },
             onTransferCompleted = { updateForegroundNotification() },
         )
     }

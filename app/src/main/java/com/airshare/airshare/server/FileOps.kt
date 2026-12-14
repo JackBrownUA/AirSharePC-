@@ -169,14 +169,32 @@ object FileOps {
             if (!SecurityManager.isWithinStorage(storage, targetDir)) targetDir = storage
             if (!targetDir.exists()) targetDir.mkdirs()
             val destName = File(origRel).name.ifBlank { entry.optString("name", tid) }
-            val dest = SecurityManager.reserveUniqueFile(targetDir, destName)
-            dest.delete()
-            val ok = src.renameTo(dest) || run {
+            val dest = if (src.isDirectory) {
+                SecurityManager.reserveUniqueDir(targetDir, destName)
+            } else {
+                SecurityManager.reserveUniqueFile(targetDir, destName)
+            }
+            val ok = try {
+                java.nio.file.Files.move(
+                    src.toPath(),
+                    dest.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+                true
+            } catch (_: Exception) {
                 try {
-                    src.copyRecursively(dest, overwrite = true)
-                    src.deleteRecursively()
-                    true
+                    val copied = if (src.isDirectory) {
+                        src.copyRecursively(dest, overwrite = true)
+                    } else {
+                        src.copyTo(dest, overwrite = true)
+                        true
+                    }
+                    if (copied) {
+                        src.deleteRecursively()
+                        true
+                    } else false
                 } catch (_: Exception) {
+                    try { dest.deleteRecursively() } catch (_: Exception) {}
                     false
                 }
             }
@@ -299,8 +317,11 @@ object FileOps {
             var target: File? = null
             var copyComplete = false
             try {
-                target = SecurityManager.reserveUniqueFile(destDir, src.name)
-                target.delete()
+                target = if (src.isDirectory) {
+                    SecurityManager.reserveUniqueDir(destDir, src.name)
+                } else {
+                    SecurityManager.reserveUniqueFile(destDir, src.name)
+                }
                 fun preserveMtimes(sRoot: File, dRoot: File) {
                     try {
                         sRoot.walkTopDown().forEach { s ->
@@ -313,16 +334,36 @@ object FileOps {
                     }
                 }
                 if (copyMode) {
-                    if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
+                    if (src.isDirectory) {
+                        if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
+                    } else {
+                        src.copyTo(target, overwrite = true)
+                    }
                     preserveMtimes(src, target)
                     copyComplete = true
-                } else if (!src.renameTo(target)) {
-                    if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
-                    preserveMtimes(src, target)
-                    copyComplete = true
-                    if (!src.deleteRecursively()) throw java.io.IOException("copied, but source not fully removed (copy kept)")
                 } else {
-                    copyComplete = true
+                    val moved = try {
+                        java.nio.file.Files.move(
+                            src.toPath(),
+                            target.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                        )
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!moved) {
+                        if (src.isDirectory) {
+                            if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
+                        } else {
+                            src.copyTo(target, overwrite = true)
+                        }
+                        preserveMtimes(src, target)
+                        copyComplete = true
+                        if (!src.deleteRecursively()) throw java.io.IOException("copied, but source not fully removed (copy kept)")
+                    } else {
+                        copyComplete = true
+                    }
                 }
                 val newRel = if (cleanDest.isEmpty()) target.name else "$cleanDest/${target.name}"
                 done += rel to newRel

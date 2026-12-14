@@ -16,7 +16,6 @@ data class DeviceSession(
     @Volatile var trusted: Boolean,
     val createdMs: Long,
     val deviceId: String = "",
-    val clientFp: String = "",
 )
 
 data class AuthChallenge(
@@ -24,8 +23,7 @@ data class AuthChallenge(
     val ip: String,
     val device: String,
     val mode: String, // "biometric" or "pairs"
-    val action: String = "login", // "login" or "access_change"
-    val targetFolderKey: String = "",
+    val action: String = "login", // "login" or "role_select"
     val pairs: List<String>,
     val target: String,
     @Volatile var status: String = "pending", // pending, approved, denied, cancelled, expired
@@ -33,7 +31,6 @@ data class AuthChallenge(
     val createdMs: Long = System.currentTimeMillis(),
     val deviceId: String = "",
     val knownTrusted: Boolean = false,
-    val clientFp: String = "",
 )
 
 data class FailureState(
@@ -54,7 +51,8 @@ object SecurityManager {
     const val GLOBAL_PIN_BLOCK_MS = 300_000L
     const val AUTH_START_MIN_INTERVAL_MS = 10_000L
     const val AUTH_START_MAX_PER_MIN = 5
-    const val MAX_PENDING_CHALLENGES = 3
+    const val MAX_PENDING_CHALLENGES = 8
+    const val MAX_PENDING_PER_IP = 2
     private val DEV_ID_RE = Regex("^[0-9a-f]{32}$")
     fun isValidDeviceId(id: String?): Boolean = !id.isNullOrBlank() && DEV_ID_RE.matches(id)
 
@@ -72,6 +70,7 @@ object SecurityManager {
     private val disconnectedIps = HashSet<String>()
     private val notifiedIps = HashSet<String>()
     private val hashCache = ConcurrentHashMap<String, String>()
+    private val inFlightHashes = ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<String>>()
     private val globalPinFails = ArrayDeque<Long>()
     private var globalPinBlockedUntilMs = 0L
     private val authStartHistory = HashMap<String, ArrayDeque<Long>>()
@@ -151,22 +150,49 @@ object SecurityManager {
         throw java.io.IOException("Cannot reserve unique file name")
     }
 
+    fun reserveUniqueDir(dir: File, dirname: String): File {
+        val safe = truncateFileName(dirname, maxBytes = 200)
+        for (counter in 0..999) {
+            val name = if (counter == 0) safe else "$safe ($counter)"
+            val cand = File(dir, name)
+            if (cand.mkdir()) return cand
+        }
+        throw java.io.IOException("Cannot reserve unique directory name")
+    }
+
     fun computeCachedSha256(file: File): String {
         val key = "${file.canonicalPath}:${file.lastModified()}:${file.length()}"
         hashCache[key]?.let { return it }
-        val md = MessageDigest.getInstance("SHA-256")
-        val buf = ByteArray(1024 * 1024)
-        FileInputStream(file).use { fis ->
-            while (true) {
-                val r = fis.read(buf)
-                if (r <= 0) break
-                md.update(buf, 0, r)
+        val mine = java.util.concurrent.CompletableFuture<String>()
+        val existing = inFlightHashes.putIfAbsent(key, mine)
+        if (existing != null) {
+            return try {
+                existing.get()
+            } catch (e: java.util.concurrent.ExecutionException) {
+                throw (e.cause ?: e)
             }
         }
-        val hex = md.digest().joinToString("") { "%02x".format(it) }
-        if (hashCache.size > 512) hashCache.clear()
-        hashCache[key] = hex
-        return hex
+        return try {
+            val md = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(1024 * 1024)
+            FileInputStream(file).use { fis ->
+                while (true) {
+                    val r = fis.read(buf)
+                    if (r <= 0) break
+                    md.update(buf, 0, r)
+                }
+            }
+            val hex = md.digest().joinToString("") { "%02x".format(it) }
+            if (hashCache.size > 512) hashCache.clear()
+            hashCache[key] = hex
+            mine.complete(hex)
+            hex
+        } catch (t: Throwable) {
+            mine.completeExceptionally(t)
+            throw t
+        } finally {
+            inFlightHashes.remove(key, mine)
+        }
     }
 
     fun resetAll() = synchronized(lock) {
@@ -250,7 +276,7 @@ object SecurityManager {
         failures.remove(ip)
     }
 
-    fun createSessionToken(ip: String, pwd: String, trusted: Boolean, deviceId: String = "", clientFp: String = ""): String = synchronized(lock) {
+    fun createSessionToken(ip: String, pwd: String, trusted: Boolean, deviceId: String = ""): String = synchronized(lock) {
         val nonce = randomHex(16)
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(sessionSecret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
@@ -259,7 +285,7 @@ object SecurityManager {
         if (sessions.size >= 256) {
             sessions.keys.firstOrNull()?.let { sessions.remove(it) }
         }
-        sessions[tok] = DeviceSession(tok, ip, pwd, trusted, System.currentTimeMillis(), deviceId, clientFp)
+        sessions[tok] = DeviceSession(tok, ip, pwd, trusted, System.currentTimeMillis(), deviceId)
         tok
     }
 
@@ -284,10 +310,8 @@ object SecurityManager {
         device: String,
         mode: String = "biometric",
         action: String = "login",
-        targetFolderKey: String = "",
         deviceId: String = "",
         knownTrusted: Boolean = false,
-        clientFp: String = "",
     ): AuthChallenge = synchronized(lock) {
         val pool = LinkedHashSet<String>()
         while (pool.size < 3) {
@@ -296,9 +320,8 @@ object SecurityManager {
         val list = pool.toList()
         val target = list[rng.nextInt(3)]
         val now = System.currentTimeMillis()
-        challenges.entries.removeIf { (_, v) ->
-            (now - v.createdMs) > CHALLENGE_TTL_MS || (v.ip == ip && v.status == "pending")
-        }
+        expireChallengesLocked(now)
+        challenges.entries.removeIf { (_, v) -> v.ip == ip && v.status == "pending" }
         if (challenges.size >= 32) {
             challenges.keys.firstOrNull()?.let { challenges.remove(it) }
         }
@@ -308,13 +331,11 @@ object SecurityManager {
             device = device.take(64),
             mode = if (mode == "pairs") "pairs" else "biometric",
             action = action,
-            targetFolderKey = targetFolderKey,
             pairs = list,
             target = target,
             createdMs = now,
             deviceId = deviceId,
             knownTrusted = knownTrusted,
-            clientFp = clientFp,
         )
         challenges[ch.id] = ch
         ch
@@ -381,11 +402,25 @@ object SecurityManager {
         true to 0
     }
 
+    private fun expireChallengesLocked(now: Long) {
+        val it = challenges.entries.iterator()
+        while (it.hasNext()) {
+            val (_, v) = it.next()
+            if ((now - v.createdMs) > CHALLENGE_TTL_MS) {
+                it.remove()
+                if (v.status == "pending") {
+                    recordChallengeRejectionLocked(v.ip, now)
+                }
+            }
+        }
+    }
+
     fun checkAuthStartLimit(ip: String): Pair<Boolean, Int> = synchronized(lock) {
         val now = System.currentTimeMillis()
-        challenges.entries.removeIf { (_, v) -> (now - v.createdMs) > CHALLENGE_TTL_MS }
+        expireChallengesLocked(now)
         val pendingCount = challenges.values.count { it.status == "pending" }
-        if (pendingCount >= MAX_PENDING_CHALLENGES) {
+        val pendingForIp = challenges.values.count { it.status == "pending" && it.ip == ip }
+        if (pendingForIp >= MAX_PENDING_PER_IP || pendingCount >= MAX_PENDING_CHALLENGES) {
             return false to 10
         }
         val history = authStartHistory.getOrPut(ip) { ArrayDeque() }
@@ -405,8 +440,7 @@ object SecurityManager {
         true to 0
     }
 
-    fun registerChallengeRejection(ip: String): Boolean = synchronized(lock) {
-        val now = System.currentTimeMillis()
+    private fun recordChallengeRejectionLocked(ip: String, now: Long): Boolean {
         val history = rejectionHistory.getOrPut(ip) { ArrayDeque() }
         while (history.isNotEmpty() && now - history.first() > 600_000L) {
             history.removeFirst()
@@ -424,7 +458,11 @@ object SecurityManager {
             )
             return true
         }
-        false
+        return false
+    }
+
+    fun registerChallengeRejection(ip: String): Boolean = synchronized(lock) {
+        recordChallengeRejectionLocked(ip, System.currentTimeMillis())
     }
 
     fun getDeviceIdsForIp(ip: String): Set<String> = synchronized(lock) {
@@ -432,14 +470,6 @@ object SecurityManager {
         sessions.values
             .filter { it.ip == clean && it.deviceId.isNotBlank() }
             .map { it.deviceId }
-            .toSet()
-    }
-
-    fun getClientFpsForIp(ip: String): Set<String> = synchronized(lock) {
-        val clean = normalizeIp(ip)
-        sessions.values
-            .filter { it.ip == clean && it.clientFp.isNotBlank() }
-            .map { it.clientFp }
             .toSet()
     }
 }
