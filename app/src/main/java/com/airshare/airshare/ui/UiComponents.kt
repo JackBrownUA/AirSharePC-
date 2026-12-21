@@ -779,18 +779,30 @@ fun OriginalBottomNav(
                 } else null
             }
 
+            var pillSize by remember { mutableStateOf(IntSize.Zero) }
+            val cachedGlassEffect = remember(glassShader, pillSize, isDragging) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && glassShader != null && pillSize.width > 1 && pillSize.height > 1) {
+                    try {
+                        glassShader.setFloatUniform("size", pillSize.width.toFloat(), pillSize.height.toFloat())
+                        glassShader.setFloatUniform("intensity", if (isDragging) 1.35f else 0.75f)
+                        AndroidRenderEffect.createRuntimeShaderEffect(glassShader, "content").asComposeRenderEffect()
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else null
+            }
+
             Box(
                 modifier = Modifier
                     .offset { IntOffset(currentX.roundToInt(), 0) }
                     .width(tabWidthDp)
                     .fillMaxHeight()
+                    .onSizeChanged { pillSize = it }
                     .graphicsLayer {
                         scaleX = dragScale * stretch
                         scaleY = dragScale / stretch
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && glassShader != null && size.width > 1f && size.height > 1f) {
-                            glassShader.setFloatUniform("size", size.width, size.height)
-                            glassShader.setFloatUniform("intensity", if (isDragging) 1.35f else 0.75f)
-                            renderEffect = AndroidRenderEffect.createRuntimeShaderEffect(glassShader, "content").asComposeRenderEffect()
+                        if (cachedGlassEffect != null) {
+                            renderEffect = cachedGlassEffect
                         }
                     }
                     .clip(RoundedCornerShape(24.dp))

@@ -116,10 +116,29 @@
         }
       }
 
-      requestAnimationFrame(frame);
+      scheduleNext();
     }
 
-    requestAnimationFrame(frame);
+    const reduceMq = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+    let timerId = 0;
+    let rafId = 0;
+    function scheduleNext() {
+      if (document.hidden || (reduceMq && reduceMq.matches)) return;
+      timerId = setTimeout(() => {
+        timerId = 0;
+        if (!document.hidden) rafId = requestAnimationFrame(frame);
+      }, 42);
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        if (timerId) { clearTimeout(timerId); timerId = 0; }
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      } else if (!timerId && !rafId && !(reduceMq && reduceMq.matches)) {
+        rafId = requestAnimationFrame(frame);
+      }
+    });
+
+    rafId = requestAnimationFrame(frame);
  }
 
   function setStatus(msg, isError) {

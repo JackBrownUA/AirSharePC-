@@ -182,14 +182,24 @@
       }
 
       const stretch = dragging ? (1 + Math.min(Math.abs(lastVel), 36) * 0.0028) : 1;
-      pill.style.width = Math.max(24, posW.at).toFixed(1) + "px";
-      pill.style.transform =
+      const nextW = Math.max(24, posW.at).toFixed(1) + "px";
+      const nextT =
         "translate3d(" + posX.at.toFixed(2) + "px, 0, 0) " +
         "scale(" + (scaleS.at * stretch).toFixed(4) + ", " + (scaleS.at / stretch).toFixed(4) + ")";
+      if (pill._lastW !== nextW) {
+        pill._lastW = nextW;
+        pill.style.width = nextW;
+      }
+      if (pill._lastT !== nextT) {
+        pill._lastT = nextT;
+        pill.style.transform = nextT;
+      }
 
       if (moving || dragging) {
+        pill.classList.add("is-animating");
         rafId = requestAnimationFrame(render);
       } else {
+        pill.classList.remove("is-animating");
         lastTs = 0;
       }
     }
@@ -315,7 +325,16 @@
     nav.addEventListener("pointerup", function (e) { finishDrag(e, false); });
     nav.addEventListener("pointercancel", function (e) { finishDrag(e, true); });
 
-    const obs = new MutationObserver(function () {
+    const obs = new MutationObserver(function (records) {
+      let tabChanged = false;
+      for (let i = 0; i < records.length; i++) {
+        const tgt = records[i].target;
+        if (tgt !== pill && tgt !== nav && tgt.classList && tgt.classList.contains("tab-btn")) {
+          tabChanged = true;
+          break;
+        }
+      }
+      if (!tabChanged) return;
       requestAnimationFrame(function () { syncToActive(false); });
     });
     obs.observe(nav, { subtree: true, attributes: true, attributeFilter: ["class", "style"] });

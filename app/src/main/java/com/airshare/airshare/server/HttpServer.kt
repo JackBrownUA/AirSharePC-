@@ -1198,6 +1198,8 @@ class HttpServer(
             sendText(out, 400, "Bad Request", "Invalid entry path")
             return
         }
+        var headersSent = false
+        val maxZipEntryBytes = 2L * 1024L * 1024L * 1024L
         try {
             java.util.zip.ZipFile(zf).use { zip ->
                 val ze = zip.getEntry(cleanEntry) ?: zip.entries().asSequence().firstOrNull { e ->
@@ -1233,16 +1235,24 @@ class HttpServer(
                 if (sandboxed) extra["Content-Security-Policy"] = "sandbox"
                 if (forceAttach) extra["Content-Disposition"] = SecurityManager.makeContentDisposition(entryName, "attachment")
                 val knownSize = ze.size
+                if (knownSize > maxZipEntryBytes) {
+                    sendText(out, 413, "Payload Too Large", "Archive entry too large")
+                    return
+                }
                 if (knownSize >= 0L) {
                     writeHeaders(out, 200, "OK", mime, knownSize, extra)
+                    headersSent = true
                     out.flush()
                     if (headOnly || knownSize == 0L) return
                     val buf = ByteArray(STREAM_BUF)
+                    var written = 0L
                     zip.getInputStream(ze).use { zis ->
-                        while (true) {
+                        while (written < maxZipEntryBytes) {
                             val r = zis.read(buf)
                             if (r <= 0) break
-                            out.write(buf, 0, r)
+                            val allowed = minOf(r.toLong(), maxZipEntryBytes - written).toInt()
+                            out.write(buf, 0, allowed)
+                            written += allowed
                         }
                     }
                     out.flush()
@@ -1253,14 +1263,18 @@ class HttpServer(
                     for ((k, v) in extra) sb.append(k).append(": ").append(v).append("\r\n")
                     sb.append("Connection: close\r\n\r\n")
                     out.write(sb.toString().toByteArray(Charsets.UTF_8))
+                    headersSent = true
                     out.flush()
                     if (headOnly) return
                     val buf = ByteArray(STREAM_BUF)
+                    var written = 0L
                     zip.getInputStream(ze).use { zis ->
-                        while (true) {
+                        while (written < maxZipEntryBytes) {
                             val r = zis.read(buf)
                             if (r <= 0) break
-                            out.write(buf, 0, r)
+                            val allowed = minOf(r.toLong(), maxZipEntryBytes - written).toInt()
+                            out.write(buf, 0, allowed)
+                            written += allowed
                         }
                     }
                     out.flush()
@@ -1268,7 +1282,9 @@ class HttpServer(
             }
         } catch (e: Exception) {
             AppLog.w("HttpServer", "zip entry stream failed", e)
-            sendText(out, 500, "Internal Server Error", "Archive read failed")
+            if (!headersSent) {
+                try { sendText(out, 500, "Internal Server Error", "Archive read failed") } catch (_: Exception) {}
+            }
         }
     }
 
