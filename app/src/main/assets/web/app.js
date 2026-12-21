@@ -36,7 +36,7 @@
     pickerPaths: [],
     pickerDest: "",
     accessTargetKey: null,
-    accessPoll: null, galleryExpanded: false, pendingDeleteAction: "delete", clipboard: null, fetchCtrl: null, cinemaList: [], cinemaIdx: -1
+    accessPoll: null, galleryExpanded: false, pendingDeleteAction: "delete", clipboard: null, fetchCtrl: null, cinemaList: [], cinemaIdx: -1, zipPath: "", zipInner: ""
   };
 
   function toast(msg) {
@@ -419,11 +419,14 @@ if (btnHide) {
       
       const main = document.createElement("div"); const dirOnly = item.rel_path && item.rel_path.includes("/") ? item.rel_path.slice(0, item.rel_path.lastIndexOf("/")) : "";
       main.className = "file-main";
-      main.innerHTML = `<div class="file-name">${esc(item.name)}</div>
+      const isZip = !isDir && isZipFile(item.name);
+      main.innerHTML = `<div class="file-name">${esc(item.name)}${isZip ? '<span class="zip-badge">ZIP</span>' : ""}</div>
         <div class="file-sub">${isDir ? "" : esc(item.size_str || "")}${opts && opts.showPath && dirOnly ? (isDir ? "" : " \u2022 ") + esc(dirOnly) : ""}</div>`;
       main.addEventListener("click", () => {
         if (isDir) {
           navigateToDir(item.rel_path, true);
+        } else if (isZip) {
+          openZipArchive(item.rel_path, "");
         } else if (["img", "image", "vid", "video", "aud", "audio"].includes(item.kind)) {
           const mediaList = items.filter(it => !it.is_dir && ["img", "image", "vid", "video", "aud", "audio"].includes(it.kind)).map(it => ({ title: it.name, previewUrl: "/file/" + encPath(it.rel_path) + "?preview=1", dlUrl: "/file/" + encPath(it.rel_path), kind: it.kind, rel_path: it.rel_path })); const idx = mediaList.findIndex(m => m.rel_path === item.rel_path); openCinemaList(mediaList, idx >= 0 ? idx : 0);
         } else {
@@ -449,6 +452,8 @@ if (btnHide) {
     actions.appendChild(dlBtn);
     row.addEventListener("contextmenu", (ev) => { ev.preventDefault(); openCtxMenu(ev, item); });
 
+      row.addEventListener("mouseenter", () => { _hoveredItem = { item, mode: "file", list: items }; });
+      row.addEventListener("mouseleave", () => { if (_hoveredItem && _hoveredItem.item === item) _hoveredItem = null; });
       row.append(cb, icon, main, actions);
       list.appendChild(row);
     }
@@ -531,7 +536,7 @@ if (btnHide) {
     renderPager(); const ic = document.getElementById("items-count"); if (ic) ic.textContent = t("web_total_items", { count: data.total_items ?? (data.items ? data.items.length : 0) });
   }
 
-  function navigateToDir(dir, push) { state.tab = "files"; state.relDir = String(dir || "").replace(/^\/+|\/+$/g, ""); state.page = 1; syncTabButtons(); if (push) history.pushState({ tab: "files", dir: state.relDir }, "", "#dir=" + encodeURIComponent(state.relDir)); loadFiles(); } window.addEventListener("popstate", (e) => { const st = e.state; if (st && st.tab === "files") { navigateToDir(st.dir || "", false); } else { const h = window.location.hash || ""; navigateToDir(h.startsWith("#dir=") ? decodeURIComponent(h.slice(5)) : "", false); } });
+  function navigateToDir(dir, push) { state.tab = "files"; state.zipPath = ""; state.zipInner = ""; state.relDir = String(dir || "").replace(/^\/+|\/+$/g, ""); state.page = 1; syncTabButtons(); if (push) history.pushState({ tab: "files", dir: state.relDir }, "", "#dir=" + encodeURIComponent(state.relDir)); loadFiles(); } window.addEventListener("popstate", (e) => { const st = e.state; if (st && st.tab === "files") { navigateToDir(st.dir || "", false); } else { const h = window.location.hash || ""; navigateToDir(h.startsWith("#dir=") ? decodeURIComponent(h.slice(5)) : "", false); } });
     function renderPager() {
       const pager = document.getElementById("pager");
     if (state.tab !== "files" || state.totalPages <= 1) {
@@ -670,7 +675,7 @@ if (btnHide) {
           <div class="media-meta">${esc(item.name)}</div>`; const cb = document.createElement("input"); cb.type = "checkbox"; cb.className = "file-cb media-cb"; cb.checked = state.selected.has(item.rel_path); cb.addEventListener("click", (ev) => ev.stopPropagation()); cb.addEventListener("change", () => { if (cb.checked) state.selected.add(item.rel_path); else state.selected.delete(item.rel_path); card.classList.toggle("selected", cb.checked); updateSelectionUi(); }); card.prepend(cb);
          const gImg = card.querySelector("img"); if (gImg) { let gRetries = 0; gImg.onerror = () => { if (gRetries < 2) { gRetries++; setTimeout(() => { gImg.src = withRetry(thumbUrl, gRetries); }, gRetries === 1 ? 1000 : 2000); } else { const fb = document.createElement("div"); fb.className = "file-icon"; fb.innerHTML = fileIconSvg(item.name, false, item.kind); gImg.replaceWith(fb); } }; }
         card.addEventListener("click", () => { const list = state.galleryGroups.flatMap(g => g.items.map(it => { const r = "/media/raw/" + encPath(it.rel_path); return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path }; })); const idx = list.findIndex(m => m.rel_path === item.rel_path); openCinemaList(list, idx >= 0 ? idx : 0); });
-        card.addEventListener("contextmenu", (ev) => openCtxMenu(ev, item, { mode: "gallery" })); grid.appendChild(card);
+        card.addEventListener("mouseenter", () => { _hoveredItem = { item, mode: "gallery" }; }); card.addEventListener("mouseleave", () => { if (_hoveredItem && _hoveredItem.item === item) _hoveredItem = null; }); card.addEventListener("contextmenu", (ev) => openCtxMenu(ev, item, { mode: "gallery" })); grid.appendChild(card);
       }
       area.appendChild(grid);
     }
@@ -1585,7 +1590,7 @@ if (pToggle) {
         if (prevToggle) {
           prevToggle.checked = !!state.previewEnabled;
           prevToggle.addEventListener("change", () => { state.previewEnabled = !!prevToggle.checked; localStorage.setItem("airshare_preview", state.previewEnabled ? "1" : "0"); if ((state.tab === "files" || state.tab === "recent") && _lastItems && _lastItems.length) renderFileRows(_lastItems, _lastOpts); }); }
-        const upBtn = document.getElementById("btn-up-dir"); if (upBtn) upBtn.addEventListener("click", () => { const parts = (state.relDir || "").split("/").filter(Boolean); parts.pop(); navigateToDir(parts.join("/"), true); });
+        const upBtn = document.getElementById("btn-up-dir"); if (upBtn) upBtn.addEventListener("click", () => { if (state.zipPath) { if (state.zipInner) { const zp = state.zipInner.split("/").filter(Boolean); zp.pop(); openZipArchive(state.zipPath, zp.join("/")); } else { const parentDir = state.zipPath.includes("/") ? state.zipPath.slice(0, state.zipPath.lastIndexOf("/")) : ""; navigateToDir(parentDir, true); } return; } const parts = (state.relDir || "").split("/").filter(Boolean); parts.pop(); navigateToDir(parts.join("/"), true); });
     const toggleSelBtn = document.getElementById("btn-toggle-sel"); if (toggleSelBtn) toggleSelBtn.addEventListener("click", () => { if (state.selected.size > 0) { document.querySelectorAll("#content-area .file-cb").forEach(cb => { cb.checked = false; cb.dispatchEvent(new Event("change")); }); const sa = document.getElementById("cb-select-all"); if (sa) sa.checked = false; } else { document.querySelectorAll("#content-area .file-cb").forEach(cb => { cb.checked = !cb.checked; cb.dispatchEvent(new Event("change")); }); } });
 
     document.querySelectorAll(".tab-btn").forEach(btn => {
@@ -1748,6 +1753,331 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
   
     loadFiles();
   });
-  let osdTimer = null; function showPlayerOsd(msg) { const el = document.getElementById("cinema-osd"); if (!el) return; el.textContent = msg; el.classList.add("show"); clearTimeout(osdTimer); osdTimer = setTimeout(() => el.classList.remove("show"), 850); } document.addEventListener("keydown", (e) => { const m = document.getElementById("modal-cinema"); if (!m || !m.classList.contains("open")) return; if (e.key === "Escape") { m.classList.remove("open"); stopCinemaMedia(); return; } const v = document.getElementById("mainVideo"); if (!v || v.style.display === "none") { if (e.key === "ArrowLeft") { e.preventDefault(); stepCinema(-1); } else if (e.key === "ArrowRight") { e.preventDefault(); stepCinema(1); } return; } if (e.key === " " || e.key === "k") { e.preventDefault(); if (v.paused) { v.play(); showPlayerOsd("▶"); } else { v.pause(); showPlayerOsd("⏸"); } } else if (e.key === "ArrowLeft" || e.key === "j") { e.preventDefault(); v.currentTime = Math.max(0, v.currentTime - 5); showPlayerOsd("-5s"); } else if (e.key === "ArrowRight" || e.key === "l") { e.preventDefault(); v.currentTime = Math.min(v.duration || v.currentTime + 5, v.currentTime + 5); showPlayerOsd("+5s"); } else if (e.key === "ArrowUp") { e.preventDefault(); v.volume = Math.min(1, Math.round((v.volume + 0.1) * 10) / 10); showPlayerOsd(Math.round(v.volume * 100) + "%"); } else if (e.key === "ArrowDown") { e.preventDefault(); v.volume = Math.max(0, Math.round((v.volume - 0.1) * 10) / 10); showPlayerOsd(Math.round(v.volume * 100) + "%"); } else if (e.key === "m") { v.muted = !v.muted; showPlayerOsd(v.muted ? "Muted" : "Unmuted"); } else if (e.key === "f") { if (document.fullscreenElement) document.exitFullscreen(); else v.requestFullscreen?.(); } });
+  let osdTimer = null; function showPlayerOsd(msg) { const el = document.getElementById("cinema-osd"); if (!el) return; el.textContent = msg; el.classList.add("show"); clearTimeout(osdTimer); osdTimer = setTimeout(() => el.classList.remove("show"), 850); } document.addEventListener("keydown", (e) => { const m = document.getElementById("modal-cinema"); if (!m || !m.classList.contains("open")) return; if (e.key === "Escape") { m.classList.remove("open"); stopCinemaMedia(); return; } const v = document.getElementById("mainVideo"); if (!v || v.style.display === "none") { if (e.key === " ") { e.preventDefault(); m.classList.remove("open"); stopCinemaMedia(); } else if (e.key === "ArrowLeft") { e.preventDefault(); stepCinema(-1); } else if (e.key === "ArrowRight") { e.preventDefault(); stepCinema(1); } return; } if (e.key === " " || e.key === "k") { e.preventDefault(); if (v.paused) { v.play(); showPlayerOsd("▶"); } else { v.pause(); showPlayerOsd("⏸"); } } else if (e.key === "ArrowLeft" || e.key === "j") { e.preventDefault(); v.currentTime = Math.max(0, v.currentTime - 5); showPlayerOsd("-5s"); } else if (e.key === "ArrowRight" || e.key === "l") { e.preventDefault(); v.currentTime = Math.min(v.duration || v.currentTime + 5, v.currentTime + 5); showPlayerOsd("+5s"); } else if (e.key === "ArrowUp") { e.preventDefault(); v.volume = Math.min(1, Math.round((v.volume + 0.1) * 10) / 10); showPlayerOsd(Math.round(v.volume * 100) + "%"); } else if (e.key === "ArrowDown") { e.preventDefault(); v.volume = Math.max(0, Math.round((v.volume - 0.1) * 10) / 10); showPlayerOsd(Math.round(v.volume * 100) + "%"); } else if (e.key === "m") { v.muted = !v.muted; showPlayerOsd(v.muted ? "Muted" : "Unmuted"); } else if (e.key === "f") { if (document.fullscreenElement) document.exitFullscreen(); else v.requestFullscreen?.(); } });
     function initMarqueeSelect() { const box = document.getElementById("marqueeBox"); if (!box) return; let dragging = false, sx = 0, sy = 0; document.addEventListener("mousedown", (e) => { if (window.innerWidth <= 760 || e.button !== 0) return; if (e.target.closest("button,a,input,select,textarea,label,.modal,header,.tabs,.topbar,.nav-tabs")) return; e.preventDefault(); dragging = true; sx = e.clientX; sy = e.clientY; }); document.addEventListener("mousemove", (e) => { if (!dragging) return; const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.hypot(dx, dy) <= 8 && box.style.display !== "block") return; const l = Math.min(sx, e.clientX), t = Math.min(sy, e.clientY), w = Math.abs(dx), h = Math.abs(dy); box.style.display = "block"; box.style.left = l + "px"; box.style.top = t + "px"; box.style.width = w + "px"; box.style.height = h + "px"; document.querySelectorAll("#content-area .file-row .file-cb, #content-area .media-card .file-cb").forEach((cb) => { const row = cb.closest(".file-row, .media-card"); if (!row) return; const r = row.getBoundingClientRect(); const hit = !(r.right < l || r.left > l + w || r.bottom < t || r.top > t + h); if (cb.checked !== hit) { cb.checked = hit; cb.dispatchEvent(new Event("change")); } }); }); document.addEventListener("mouseup", () => { if (!dragging) return; dragging = false; box.style.display = "none"; }); } initMarqueeSelect();
+
+  let _hoveredItem = null;
+  function isZipFile(name) {
+    return /\.zip$/i.test(name || "");
+  }
+  function isTextPreviewable(name) {
+    return /\.(txt|md|markdown|json|log|csv|xml|yaml|yml|ini|conf|cfg|properties|toml|html|htm|css|js|ts|jsx|tsx|kt|kts|java|py|sh|bash|c|cpp|h|hpp|rs|go|sql|gradle|env|gitignore)$/i.test(name || "");
+  }
+  function isPdfFile(name) {
+    return /\.pdf$/i.test(name || "");
+  }
+  function zipEntryUrl(zipRel, entryPath, download) {
+    return `/api/zip/entry?path=${encodeURIComponent(zipRel)}&entry=${encodeURIComponent(entryPath)}${download ? "&download=1" : ""}`;
+  }
+
+  async function openZipArchive(zipRelPath, innerDir) {
+    state.tab = "files";
+    state.zipPath = String(zipRelPath || "").replace(/^\/+|\/+$/g, "");
+    state.zipInner = String(innerDir || "").replace(/^\/+|\/+$/g, "");
+    state.selected.clear();
+    updateSelectionUi();
+    syncTabButtons();
+
+    const signal = beginFetch();
+    scheduleSkeleton("files");
+    let data;
+    try {
+      const r = await fetch(`/api/zip/list?path=${encodeURIComponent(state.zipPath)}&inner=${encodeURIComponent(state.zipInner)}`, { signal });
+      cancelSkeleton();
+      if (r.status === 401) { window.location.href = "/"; return; }
+      data = await r.json();
+    } catch (err) {
+      cancelSkeleton();
+      if (err && err.name === "AbortError") return;
+      toast("ZIP error");
+      return;
+    }
+    if (!data || !data.ok) {
+      toast((data && data.error) || "Invalid ZIP archive");
+      return;
+    }
+
+    const upBtn = document.getElementById("btn-up-dir");
+    if (upBtn) upBtn.style.display = "inline-flex";
+    const favEl = document.getElementById("favorites-strip");
+    if (favEl) favEl.style.display = "none";
+    const pager = document.getElementById("pager");
+    if (pager) pager.style.display = "none";
+
+    // Build breadcrumbs: Root > parent dirs > archive.zip > inner dirs
+    const bc = document.getElementById("breadcrumbs");
+    bc.style.display = "flex";
+    bc.innerHTML = "";
+    const rootCrumb = document.createElement("span");
+    rootCrumb.className = "crumb";
+    rootCrumb.textContent = "🏠 " + folderTitleByKey(state.activeFolder);
+    rootCrumb.addEventListener("click", () => navigateToDir("", true));
+    bc.appendChild(rootCrumb);
+
+    const zipParts = state.zipPath.split("/").filter(Boolean);
+    const zipName = zipParts.pop() || state.zipPath;
+    let dirAcc = "";
+    for (const part of zipParts) {
+      const sep = document.createElement("span"); sep.textContent = "›"; bc.appendChild(sep);
+      dirAcc = dirAcc ? dirAcc + "/" + part : part;
+      const target = dirAcc;
+      const c = document.createElement("span"); c.className = "crumb"; c.textContent = part;
+      c.addEventListener("click", () => navigateToDir(target, true));
+      bc.appendChild(c);
+    }
+    const zSep = document.createElement("span"); zSep.textContent = "›"; bc.appendChild(zSep);
+    const zCrumb = document.createElement("span"); zCrumb.className = "crumb"; zCrumb.textContent = "📦 " + zipName;
+    zCrumb.addEventListener("click", () => openZipArchive(state.zipPath, ""));
+    bc.appendChild(zCrumb);
+
+    if (state.zipInner) {
+      let inAcc = "";
+      for (const part of state.zipInner.split("/").filter(Boolean)) {
+        const sep = document.createElement("span"); sep.textContent = "›"; bc.appendChild(sep);
+        inAcc = inAcc ? inAcc + "/" + part : part;
+        const target = inAcc;
+        const c = document.createElement("span"); c.className = "crumb"; c.textContent = part;
+        c.addEventListener("click", () => openZipArchive(state.zipPath, target));
+        bc.appendChild(c);
+      }
+    }
+
+    const items = data.items || [];
+    const ic = document.getElementById("items-count");
+    if (ic) ic.textContent = t("web_total_items", { count: items.length });
+
+    const area = document.getElementById("content-area");
+    if (!items.length) {
+      area.innerHTML = `<div class="empty-state">${esc(t("web_no_files"))}</div>`;
+      return;
+    }
+
+    const list = document.createElement("div");
+    list.className = "file-list";
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "file-row";
+      const isDir = !!item.is_dir;
+
+      const icon = document.createElement("div");
+      icon.className = "file-icon";
+      icon.innerHTML = fileIconSvg(item.name, isDir, item.kind);
+
+      const main = document.createElement("div");
+      main.className = "file-main";
+      main.innerHTML = `<div class="file-name">${esc(item.name)}</div>
+        <div class="file-sub">${isDir ? esc(item.size_str || "") : esc(item.size_str || "")}</div>`;
+      main.addEventListener("click", () => {
+        if (isDir) {
+          openZipArchive(state.zipPath, item.entry_path);
+        } else if (["img", "image", "vid", "video", "aud", "audio"].includes(item.kind)) {
+          const mediaList = items
+            .filter(it => !it.is_dir && ["img", "image", "vid", "video", "aud", "audio"].includes(it.kind))
+            .map(it => ({
+              title: it.name,
+              previewUrl: zipEntryUrl(state.zipPath, it.entry_path, false),
+              dlUrl: zipEntryUrl(state.zipPath, it.entry_path, true),
+              kind: it.kind,
+              rel_path: it.entry_path
+            }));
+          const idx = mediaList.findIndex(m => m.rel_path === item.entry_path);
+          openCinemaList(mediaList, idx >= 0 ? idx : 0);
+        } else if (isPdfFile(item.name) || isTextPreviewable(item.name)) {
+          openQuickLook({ item, mode: "zip", zipPath: state.zipPath, list: items });
+        } else {
+          window.location.href = zipEntryUrl(state.zipPath, item.entry_path, true);
+        }
+      });
+
+      const actions = document.createElement("div");
+      actions.className = "file-actions";
+      if (!isDir) {
+        const dlBtn = document.createElement("a");
+        dlBtn.className = "download-btn";
+        dlBtn.href = zipEntryUrl(state.zipPath, item.entry_path, true);
+        dlBtn.setAttribute("download", item.name);
+        dlBtn.title = t("web_ctx_download") || "Download";
+        dlBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>`;
+        dlBtn.addEventListener("click", (e) => e.stopPropagation());
+        actions.appendChild(dlBtn);
+      }
+
+      row.addEventListener("mouseenter", () => { _hoveredItem = { item, mode: "zip", zipPath: state.zipPath, list: items }; });
+      row.addEventListener("mouseleave", () => { if (_hoveredItem && _hoveredItem.item === item) _hoveredItem = null; });
+      row.append(icon, main, actions);
+      list.appendChild(row);
+    }
+    area.innerHTML = "";
+    area.appendChild(list);
+  }
+
+  function ensureQuickLookModal() {
+    let modal = document.getElementById("modal-quicklook");
+    if (modal) return modal;
+    modal = document.createElement("div");
+    modal.id = "modal-quicklook";
+    modal.className = "ql-modal";
+    modal.innerHTML = `
+      <div class="ql-panel" role="dialog" aria-modal="true">
+        <div class="ql-head">
+          <div class="ql-title" id="ql-title"></div>
+          <div class="ql-actions">
+            <a class="btn" id="ql-dl" download>⬇</a>
+            <button type="button" class="btn" id="ql-close">✕</button>
+          </div>
+        </div>
+        <div class="ql-body" id="ql-body"></div>
+      </div>`;
+    modal.addEventListener("click", (e) => { if (e.target === modal) closeQuickLook(); });
+    modal.querySelector("#ql-close").addEventListener("click", closeQuickLook);
+    document.body.appendChild(modal);
+    return modal;
+  }
+
+  function closeQuickLook() {
+    const modal = document.getElementById("modal-quicklook");
+    if (!modal) return;
+    modal.classList.remove("open");
+    const body = modal.querySelector("#ql-body");
+    if (body) body.innerHTML = "";
+  }
+
+  async function openQuickLook(target) {
+    if (!target || !target.item) return;
+    const { item, mode } = target;
+    if (item.is_dir) return;
+
+    if (mode === "file" && isZipFile(item.name)) {
+      openZipArchive(item.rel_path, "");
+      return;
+    }
+
+    const isMedia = ["img", "image", "vid", "video", "aud", "audio"].includes(item.kind);
+    if (isMedia) {
+      if (mode === "gallery") {
+        const list = state.galleryGroups.flatMap(g => g.items.map(it => {
+          const r = "/media/raw/" + encPath(it.rel_path);
+          return { title: it.name, previewUrl: r + "?preview=1", dlUrl: r, kind: it.kind, rel_path: it.rel_path };
+        }));
+        const idx = list.findIndex(m => m.rel_path === item.rel_path);
+        openCinemaList(list, idx >= 0 ? idx : 0);
+      } else if (mode === "zip") {
+        const srcList = (target.list || [])
+          .filter(it => !it.is_dir && ["img", "image", "vid", "video", "aud", "audio"].includes(it.kind))
+          .map(it => ({
+            title: it.name,
+            previewUrl: zipEntryUrl(target.zipPath, it.entry_path, false),
+            dlUrl: zipEntryUrl(target.zipPath, it.entry_path, true),
+            kind: it.kind,
+            rel_path: it.entry_path
+          }));
+        const idx = srcList.findIndex(m => m.rel_path === item.entry_path);
+        openCinemaList(srcList, idx >= 0 ? idx : 0);
+      } else {
+        const srcList = (target.list || _lastItems || [])
+          .filter(it => !it.is_dir && ["img", "image", "vid", "video", "aud", "audio"].includes(it.kind))
+          .map(it => ({
+            title: it.name,
+            previewUrl: "/file/" + encPath(it.rel_path) + "?preview=1",
+            dlUrl: "/file/" + encPath(it.rel_path),
+            kind: it.kind,
+            rel_path: it.rel_path
+          }));
+        const idx = srcList.findIndex(m => m.rel_path === item.rel_path);
+        openCinemaList(srcList, idx >= 0 ? idx : 0);
+      }
+      return;
+    }
+
+    const rawUrl = mode === "zip"
+      ? zipEntryUrl(target.zipPath, item.entry_path, false)
+      : "/file/" + encPath(item.rel_path);
+    const dlUrl = mode === "zip"
+      ? zipEntryUrl(target.zipPath, item.entry_path, true)
+      : "/file/" + encPath(item.rel_path) + "?download=1";
+
+    const modal = ensureQuickLookModal();
+    const titleEl = modal.querySelector("#ql-title");
+    const dlEl = modal.querySelector("#ql-dl");
+    const bodyEl = modal.querySelector("#ql-body");
+    titleEl.textContent = item.name + (item.size_str ? " • " + item.size_str : "");
+    dlEl.href = dlUrl;
+    dlEl.setAttribute("download", item.name);
+    bodyEl.innerHTML = `<div class="ql-info">Loading…</div>`;
+    modal.classList.add("open");
+
+    if (isPdfFile(item.name)) {
+      const iframe = document.createElement("iframe");
+      iframe.className = "ql-iframe";
+      iframe.src = rawUrl;
+      iframe.title = item.name;
+      bodyEl.innerHTML = "";
+      bodyEl.appendChild(iframe);
+      return;
+    }
+
+    if (isTextPreviewable(item.name)) {
+      const maxBytes = 512 * 1024;
+      if (item.size && item.size > maxBytes) {
+        bodyEl.innerHTML = `<div class="ql-info"><div>${esc(item.name)} (${esc(item.size_str || "")})</div><div>File is larger than 512 KB — download to view full contents.</div></div>`;
+        return;
+      }
+      try {
+        const res = await fetch(rawUrl);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const text = await res.text();
+        const pre = document.createElement("pre");
+        pre.className = "ql-pre";
+        pre.textContent = text.length > maxBytes ? text.slice(0, maxBytes) + "\n\n… (truncated)" : text;
+        bodyEl.innerHTML = "";
+        bodyEl.appendChild(pre);
+      } catch (_) {
+        bodyEl.innerHTML = `<div class="ql-info">Unable to preview file.</div>`;
+      }
+      return;
+    }
+
+    bodyEl.innerHTML = `<div class="ql-info"><div style="font-size:16px;font-weight:600;color:var(--text,#f8fafc)">${esc(item.name)}</div><div>${esc(item.size_str || "")}</div></div>`;
+  }
+
+  function resolveQuickLookTarget() {
+    if (_hoveredItem && _hoveredItem.item && !_hoveredItem.item.is_dir) return _hoveredItem;
+    if (state.selected.size === 1) {
+      const rel = Array.from(state.selected)[0];
+      const fItem = (_lastItems || []).find(it => it.rel_path === rel && !it.is_dir);
+      if (fItem) return { item: fItem, mode: "file", list: _lastItems };
+      for (const g of state.galleryGroups || []) {
+        const gItem = (g.items || []).find(it => it.rel_path === rel);
+        if (gItem) return { item: gItem, mode: "gallery" };
+      }
+    }
+    return null;
+  }
+
+  document.addEventListener("keydown", (e) => {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+    if (tag === "input" || tag === "textarea" || tag === "select" || (e.target && e.target.isContentEditable)) return;
+
+    const ql = document.getElementById("modal-quicklook");
+    if (ql && ql.classList.contains("open")) {
+      if (e.key === "Escape" || e.key === " ") {
+        e.preventDefault();
+        closeQuickLook();
+      }
+      return;
+    }
+
+    const cinema = document.getElementById("modal-cinema");
+    if (cinema && cinema.classList.contains("open")) return;
+    if (document.querySelector(".modal.open")) return;
+
+    if (e.key === " " && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const target = resolveQuickLookTarget();
+      if (target) {
+        e.preventDefault();
+        openQuickLook(target);
+      }
+    }
+  });
+
 })();

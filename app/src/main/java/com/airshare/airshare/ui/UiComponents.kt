@@ -90,6 +90,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.drawWithContent
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -748,6 +752,32 @@ fun OriginalBottomNav(
 
             val currentX = if (isDragging) dragX else springX
             val stretch = if (isDragging) (1f + abs(dragVelocity).coerceAtMost(40f) * 0.003f) else 1f
+            val glassShader = remember {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    try {
+                        RuntimeShader(
+                            """
+                            uniform shader content;
+                            uniform float2 size;
+                            uniform float intensity;
+                            half4 main(float2 coord) {
+                                float2 uv = coord / max(size, float2(1.0, 1.0));
+                                float2 p = (uv - 0.5) * 2.0;
+                                float edge = smoothstep(0.55, 1.0, max(abs(p.x), abs(p.y)));
+                                float2 bend = p * edge * (4.5 * intensity);
+                                half r = content.eval(coord - bend * 1.15).r;
+                                half g = content.eval(coord - bend).g;
+                                half b = content.eval(coord - bend * 0.85).b;
+                                half a = content.eval(coord - bend).a;
+                                return half4(r, g, b, a);
+                            }
+                            """.trimIndent()
+                        )
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else null
+            }
 
             Box(
                 modifier = Modifier
@@ -757,6 +787,11 @@ fun OriginalBottomNav(
                     .graphicsLayer {
                         scaleX = dragScale * stretch
                         scaleY = dragScale / stretch
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && glassShader != null && size.width > 1f && size.height > 1f) {
+                            glassShader.setFloatUniform("size", size.width, size.height)
+                            glassShader.setFloatUniform("intensity", if (isDragging) 1.35f else 0.75f)
+                            renderEffect = AndroidRenderEffect.createRuntimeShaderEffect(glassShader, "content").asComposeRenderEffect()
+                        }
                     }
                     .clip(RoundedCornerShape(24.dp))
                     .background(

@@ -502,6 +502,17 @@ class HttpServer(
                     for (i in fromIdx until toIdx) slice.put(all.get(i))
                     sendJson(out, 200, JSONObject().put("results", slice).put("total", total).put("page", safePage).put("total_pages", totalPages))
                 }
+                method == "GET" && path == "/api/zip/list" -> {
+                    val rel = (query["path"]?.firstOrNull() ?: "").replace("\u0000", "").trimStart('/')
+                    val inner = query["inner"]?.firstOrNull() ?: ""
+                    handleApiZipList(out, rel, inner, session.trusted && store.showHidden, lang)
+                }
+                (method == "GET" || method == "HEAD") && path == "/api/zip/entry" -> trackTransfer {
+                    val rel = (query["path"]?.firstOrNull() ?: "").replace("\u0000", "").trimStart('/')
+                    val entry = query["entry"]?.firstOrNull() ?: ""
+                    val asAttach = query["download"]?.firstOrNull() == "1"
+                    handleApiZipEntry(out, rel, entry, asAttach, method == "HEAD", session.trusted && store.showHidden)
+                }
                 method == "GET" && path == "/api/hash" -> trackTransfer {
                     val rel = (query["path"]?.firstOrNull() ?: "").replace("\u0000", "").trimStart('/')
                     val f = File(activeStorage(), rel)
@@ -1136,6 +1147,128 @@ class HttpServer(
             val lbl = AppI18n.tr(context, "downloaded", store.language)
             AppState.recordTransfer("${file.name} ($lbl • ${SettingsStore.formatSize(size)})", "download")
             onTransferCompleted()
+        }
+    }
+
+    private fun handleApiZipList(out: OutputStream, rel: String, inner: String, showHidden: Boolean, lang: String) {
+        val storage = activeStorage()
+        val zf = File(storage, rel)
+        if (!zf.isFile || !ZipBrowser.isZipName(zf.name) || !AccessPolicy.canRead(storage, zf, store.hiddenItems.toSet(), showHidden, false, store.getRootStorageDir())) {
+            sendJson(out, 404, JSONObject().put("error", "Archive not found"))
+            return
+        }
+        try {
+            val items = ZipBrowser.listEntries(zf, inner)
+            val arr = JSONArray()
+            for (it in items) {
+                arr.put(
+                    JSONObject()
+                        .put("name", it.name)
+                        .put("entry_path", it.entryPath)
+                        .put("is_dir", it.isDir)
+                        .put("size", it.size)
+                        .put("size_str", if (it.isDir) AppI18n.tr(context, "web_folder", lang) else SettingsStore.formatSize(it.size))
+                        .put("kind", it.kind),
+                )
+            }
+            sendJson(
+                out,
+                200,
+                JSONObject()
+                    .put("ok", true)
+                    .put("zip", rel)
+                    .put("inner", ZipBrowser.sanitizeEntryPath(inner) ?: "")
+                    .put("items", arr),
+            )
+        } catch (e: Exception) {
+            AppLog.w("HttpServer", "zip list failed", e)
+            sendJson(out, 400, JSONObject().put("error", "Invalid ZIP archive"))
+        }
+    }
+
+    private fun handleApiZipEntry(out: OutputStream, rel: String, rawEntry: String, asAttachment: Boolean, headOnly: Boolean, showHidden: Boolean) {
+        val storage = activeStorage()
+        val zf = File(storage, rel)
+        if (!zf.isFile || !ZipBrowser.isZipName(zf.name) || !AccessPolicy.canRead(storage, zf, store.hiddenItems.toSet(), showHidden, false, store.getRootStorageDir())) {
+            sendText(out, 404, "Not Found", "Archive not found")
+            return
+        }
+        val cleanEntry = ZipBrowser.sanitizeEntryPath(rawEntry)
+        if (cleanEntry == null) {
+            sendText(out, 400, "Bad Request", "Invalid entry path")
+            return
+        }
+        try {
+            java.util.zip.ZipFile(zf).use { zip ->
+                val ze = zip.getEntry(cleanEntry) ?: zip.entries().asSequence().firstOrNull { e ->
+                    !e.isDirectory && ZipBrowser.sanitizeEntryPath(e.name) == cleanEntry
+                }
+                if (ze == null || ze.isDirectory) {
+                    sendText(out, 404, "Not Found", "Entry not found")
+                    return
+                }
+                val entryName = cleanEntry.substringAfterLast('/')
+                val ext = entryName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val mime = when (ext) {
+                    "mp4", "m4v" -> "video/mp4"
+                    "webm" -> "video/webm"
+                    "mkv" -> "video/x-matroska"
+                    "mov" -> "video/quicktime"
+                    "mp3" -> "audio/mpeg"
+                    "m4a" -> "audio/mp4"
+                    "ogg" -> "audio/ogg"
+                    "wav" -> "audio/wav"
+                    "jpg", "jpeg" -> "image/jpeg"
+                    "png" -> "image/png"
+                    "webp" -> "image/webp"
+                    "gif" -> "image/gif"
+                    "pdf" -> "application/pdf"
+                    "txt", "md", "log", "csv", "json", "kt", "java", "js", "ts", "py", "css", "yml", "yaml" -> "text/plain; charset=utf-8"
+                    else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                }
+                val sandboxed = ".$ext" in SecurityManager.SANDBOX_EXTS
+                val forceAttach = asAttachment || sandboxed
+                val extra = LinkedHashMap<String, String>()
+                extra["Cache-Control"] = "no-store"
+                if (sandboxed) extra["Content-Security-Policy"] = "sandbox"
+                if (forceAttach) extra["Content-Disposition"] = SecurityManager.makeContentDisposition(entryName, "attachment")
+                val knownSize = ze.size
+                if (knownSize >= 0L) {
+                    writeHeaders(out, 200, "OK", mime, knownSize, extra)
+                    out.flush()
+                    if (headOnly || knownSize == 0L) return
+                    val buf = ByteArray(STREAM_BUF)
+                    zip.getInputStream(ze).use { zis ->
+                        while (true) {
+                            val r = zis.read(buf)
+                            if (r <= 0) break
+                            out.write(buf, 0, r)
+                        }
+                    }
+                    out.flush()
+                } else {
+                    val sb = StringBuilder()
+                        .append("HTTP/1.1 200 OK\r\nContent-Type: ").append(mime).append("\r\n")
+                        .append("X-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\n")
+                    for ((k, v) in extra) sb.append(k).append(": ").append(v).append("\r\n")
+                    sb.append("Connection: close\r\n\r\n")
+                    out.write(sb.toString().toByteArray(Charsets.UTF_8))
+                    out.flush()
+                    if (headOnly) return
+                    val buf = ByteArray(STREAM_BUF)
+                    zip.getInputStream(ze).use { zis ->
+                        while (true) {
+                            val r = zis.read(buf)
+                            if (r <= 0) break
+                            out.write(buf, 0, r)
+                        }
+                    }
+                    out.flush()
+                }
+            }
+        } catch (e: Exception) {
+            AppLog.w("HttpServer", "zip entry stream failed", e)
+            sendText(out, 500, "Internal Server Error", "Archive read failed")
         }
     }
 

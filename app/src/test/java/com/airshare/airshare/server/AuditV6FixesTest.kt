@@ -154,4 +154,34 @@ class AuditV6FixesTest {
         assertTrue(SecurityManager.getSession(tokA, ip, "84920173")?.trusted == true)
         assertFalse(SecurityManager.getSession(tokB, ip, "84920173")?.trusted == true)
     }
+
+    @Test
+    fun zipBrowser_listsNestedFoldersAndBlocksTraversal() {
+        val zipFile = File(tempFolder.root, "sample.zip")
+        java.util.zip.ZipOutputStream(zipFile.outputStream()).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("readme.txt"))
+            zos.write("hello".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("docs/guide.pdf"))
+            zos.write("%PDF-1.4".toByteArray())
+            zos.closeEntry()
+            zos.putNextEntry(java.util.zip.ZipEntry("../evil.txt"))
+            zos.write("nope".toByteArray())
+            zos.closeEntry()
+        }
+
+        val rootItems = ZipBrowser.listEntries(zipFile, "")
+        assertEquals(2, rootItems.size)
+        assertTrue(rootItems[0].isDir && rootItems[0].name == "docs")
+        assertTrue(!rootItems[1].isDir && rootItems[1].name == "readme.txt")
+
+        val nested = ZipBrowser.listEntries(zipFile, "docs")
+        assertEquals(1, nested.size)
+        assertEquals("guide.pdf", nested[0].name)
+        assertEquals("docs/guide.pdf", nested[0].entryPath)
+
+        assertEquals(null, ZipBrowser.sanitizeEntryPath("../evil.txt"))
+        assertEquals(null, ZipBrowser.sanitizeEntryPath("docs/../../etc/passwd"))
+        assertEquals("docs/guide.pdf", ZipBrowser.sanitizeEntryPath("/docs//guide.pdf"))
+    }
 }

@@ -325,7 +325,97 @@
     setTimeout(function () { syncToActive(true); }, 250);
   }
 
+
+  function injectLiquidGlassFilter() {
+    if (reducedMotion || document.getElementById("airshare-liquid-glass")) return;
+    try {
+      const size = 128;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      const img = ctx.createImageData(size, size);
+      const data = img.data;
+      const ior = 1.5;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const nx = (x / (size - 1)) * 2 - 1;
+          const ny = (y / (size - 1)) * 2 - 1;
+          // Rounded-pill bevel SDF approximation
+          const ax = Math.max(0, Math.abs(nx) - 0.35) / 0.65;
+          const ay = Math.abs(ny);
+          const r = Math.min(1, Math.hypot(ax, ay));
+          let dx = 0;
+          let dy = 0;
+          if (r > 0.45 && r < 1.0) {
+            const t = (r - 0.45) / 0.55;
+            // Snell-like edge refraction curvature
+            const sinTheta = Math.min(0.95, t * t * 0.85);
+            const bend = (sinTheta / ior) * (1 - 0.25 * t);
+            const len = Math.hypot(nx, ny) || 1;
+            dx = -(nx / len) * bend;
+            dy = -(ny / len) * bend;
+          }
+          const idx = (y * size + x) * 4;
+          data[idx] = Math.max(0, Math.min(255, Math.round(128 + dx * 127)));
+          data[idx + 1] = Math.max(0, Math.min(255, Math.round(128 + dy * 127)));
+          data[idx + 2] = 128;
+          data[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      const mapUrl = canvas.toDataURL("image/png");
+
+      const svgNS = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(svgNS, "svg");
+      svg.setAttribute("aria-hidden", "true");
+      svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;";
+      const defs = document.createElementNS(svgNS, "defs");
+      const filter = document.createElementNS(svgNS, "filter");
+      filter.setAttribute("id", "airshare-liquid-glass");
+      filter.setAttribute("x", "-10%");
+      filter.setAttribute("y", "-10%");
+      filter.setAttribute("width", "120%");
+      filter.setAttribute("height", "120%");
+      filter.setAttribute("color-interpolation-filters", "sRGB");
+
+      const feImg = document.createElementNS(svgNS, "feImage");
+      feImg.setAttribute("href", mapUrl);
+      feImg.setAttribute("preserveAspectRatio", "none");
+      feImg.setAttribute("result", "dispMap");
+
+      const feDisp = document.createElementNS(svgNS, "feDisplacementMap");
+      feDisp.setAttribute("in", "SourceGraphic");
+      feDisp.setAttribute("in2", "dispMap");
+      feDisp.setAttribute("scale", "14");
+      feDisp.setAttribute("xChannelSelector", "R");
+      feDisp.setAttribute("yChannelSelector", "G");
+      feDisp.setAttribute("result", "refracted");
+
+      const feBlur = document.createElementNS(svgNS, "feGaussianBlur");
+      feBlur.setAttribute("in", "refracted");
+      feBlur.setAttribute("stdDeviation", "0.6");
+
+      filter.appendChild(feImg);
+      filter.appendChild(feDisp);
+      filter.appendChild(feBlur);
+      defs.appendChild(filter);
+      svg.appendChild(defs);
+      document.body.appendChild(svg);
+
+      // Chromium/Blink supports SVG filter inside backdrop-filter; Safari/Firefox fall back to blur
+      const isChromium = /Chrome|Chromium|Edg|OPR/i.test(navigator.userAgent || "") && !/Firefox/i.test(navigator.userAgent || "");
+      if (isChromium && window.CSS && CSS.supports && CSS.supports("backdrop-filter", "url(#airshare-liquid-glass)")) {
+        document.documentElement.classList.add("has-svg-refraction");
+      }
+    } catch (_) {
+      /* graceful fallback to standard CSS blur */
+    }
+  }
+
   function boot() {
+    injectLiquidGlassFilter();
     initAppleButtons();
     initLiquidTabs();
   }
