@@ -80,9 +80,166 @@ import kotlinx.coroutines.delay
 import com.airshare.airshare.SettingsStore
 import com.airshare.airshare.TransferProgress
 import com.airshare.airshare.server.AuthChallenge
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.tanh
+
+@Composable
+fun AppleTactileButton(
+    onClick: () -> Unit,
+    containerColor: Color,
+    contentColor: Color = Color.White,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    var pressed by remember { mutableStateOf(false) }
+    var btnSize by remember { mutableStateOf(IntSize.Zero) }
+    var touchPos by remember { mutableStateOf(Offset.Zero) }
+    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+
+    val pressSpring by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "appleBtnPress",
+    )
+    val txSpring by animateFloatAsState(
+        targetValue = if (pressed) dragDelta.x else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "appleBtnTx",
+    )
+    val tySpring by animateFloatAsState(
+        targetValue = if (pressed) dragDelta.y else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "appleBtnTy",
+    )
+
+    val grow = 1f + 0.085f * pressSpring
+    val stretchFactor = 1f + (abs(txSpring) - abs(tySpring)) * 0.0022f
+    val clampedStretch = stretchFactor.coerceIn(0.94f, 1.07f)
+
+    Box(
+        modifier = modifier
+            .onSizeChanged { btnSize = it }
+            .graphicsLayer {
+                translationX = txSpring
+                translationY = tySpring
+                scaleX = grow * clampedStretch
+                scaleY = grow / clampedStretch
+            }
+            .clip(RoundedCornerShape(25.dp))
+            .background(containerColor)
+            .drawWithContent {
+                drawContent()
+                // 0.5dp top specular highlight rim (Apple tactile detail)
+                val rimStroke = 0.8.dp.toPx()
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.08f),
+                            Color.White.copy(alpha = 0.58f),
+                            Color.White.copy(alpha = 0.08f),
+                        ),
+                    ),
+                    start = Offset(size.height * 0.4f, rimStroke * 0.5f),
+                    end = Offset(size.width - size.height * 0.4f, rimStroke * 0.5f),
+                    strokeWidth = rimStroke,
+                )
+                // Moving radial light spot under the finger
+                if (pressSpring > 0.01f && size.width > 0f && size.height > 0f) {
+                    val radius = maxOf(size.width, size.height) * 0.85f
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.28f * pressSpring),
+                                Color.Transparent,
+                            ),
+                            center = touchPos,
+                            radius = radius,
+                        ),
+                    )
+                }
+            }
+            .pointerInput(onClick) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val start = down.position
+                    touchPos = start
+                    dragDelta = Offset.Zero
+                    pressed = true
+                    var cancelled = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            val p = change.position
+                            val pad = 42f
+                            val inside = p.x in -pad..(btnSize.width + pad) && p.y in -pad..(btnSize.height + pad)
+                            pressed = false
+                            dragDelta = Offset.Zero
+                            if (!cancelled && inside) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onClick()
+                            }
+                            break
+                        }
+                        if (change.isConsumed) {
+                            cancelled = true
+                        }
+                        val pos = change.position
+                        touchPos = pos
+                        val dx = pos.x - start.x
+                        val dy = pos.y - start.y
+                        val maxTx = 18f
+                        val maxTy = 12f
+                        dragDelta = Offset(
+                            x = (maxTx * tanh((dx / 90f).toDouble())).toFloat(),
+                            y = (maxTy * tanh((dy / 90f).toDouble())).toFloat(),
+                        )
+                    }
+                    pressed = false
+                    dragDelta = Offset.Zero
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides contentColor,
+        ) {
+            content()
+        }
+    }
+}
 
 @Composable
 fun OriginalHeader(
@@ -262,23 +419,19 @@ style = Stroke(width = if (serverRunning) 1.5.dp.toPx() else 1.15.dp.toPx()),
                         .fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Button(
+                    AppleTactileButton(
                         onClick = onToggleServer,
-                        shape = RoundedCornerShape(23.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (serverRunning) palette.red else palette.green,
-                            contentColor = Color.White,
-                        ),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp),
+                        containerColor = if (serverRunning) palette.red else palette.green,
+                        contentColor = Color.White,
                         modifier = Modifier
-                            .width(204.dp)
-                            .height(45.dp),
+                            .width(210.dp)
+                            .height(48.dp),
                     ) {
                         Text(
                             text = buttonLabel,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.02).sp,
                         )
                     }
                 }
@@ -531,6 +684,7 @@ private fun TransferBadgeRow(
 @Composable
 fun OriginalBottomNav(
     palette: AirSharePalette,
+    selectedIndex: Int = 0,
     transferLabel: String,
     filesLabel: String,
     devicesLabel: String,
@@ -540,97 +694,191 @@ fun OriginalBottomNav(
     onDevices: () -> Unit,
     onSettings: () -> Unit,
 ) {
+    val tabs = listOf(
+        Triple(Icons.Default.SwapVert, transferLabel, onTransfer),
+        Triple(Icons.Default.Folder, filesLabel, onFiles),
+        Triple(Icons.Default.Devices, devicesLabel, onDevices),
+        Triple(Icons.Default.Settings, settingsLabel, onSettings),
+    )
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    var isDragging by remember { mutableStateOf(false) }
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragVelocity by remember { mutableFloatStateOf(0f) }
+    var hoveredIndex by remember(selectedIndex) { mutableIntStateOf(selectedIndex.coerceIn(0, 3)) }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(55.dp),
-        shape = RoundedCornerShape(23.dp),
+            .height(60.dp),
+        shape = RoundedCornerShape(30.dp),
         color = palette.cardBg,
         border = BorderStroke(
             1.dp,
             Brush.verticalGradient(listOf(palette.highlightBorder, palette.cardBorder)),
         ),
-        shadowElevation = 14.dp,
+        shadowElevation = 16.dp,
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 6.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            NavTabPill(
-                icon = Icons.Default.SwapVert,
-                label = transferLabel,
-                active = true,
-                palette = palette,
-                modifier = Modifier.weight(1f),
-                onClick = onTransfer,
-            )
-            NavTabPill(
-                icon = Icons.Default.Folder,
-                label = filesLabel,
-                active = false,
-                palette = palette,
-                modifier = Modifier.weight(1f),
-                onClick = onFiles,
-            )
-            NavTabPill(
-                icon = Icons.Default.Devices,
-                label = devicesLabel,
-                active = false,
-                palette = palette,
-                modifier = Modifier.weight(1f),
-                onClick = onDevices,
-            )
-            NavTabPill(
-                icon = Icons.Default.Settings,
-                label = settingsLabel,
-                active = false,
-                palette = palette,
-                modifier = Modifier.weight(1f),
-                onClick = onSettings,
-            )
-        }
-    }
-}
+            val totalWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+            val tabWidthPx = totalWidthPx / tabs.size
+            val tabWidthDp = maxWidth / tabs.size
 
-@Composable
-private fun NavTabPill(
-    icon: ImageVector,
-    label: String,
-    active: Boolean,
-    palette: AirSharePalette,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable { onClick() },
-        shape = RoundedCornerShape(18.dp),
-        color = if (active) palette.pillActive else Color.Transparent,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (active) palette.text else palette.subtext,
-                modifier = Modifier.size(18.dp),
+            val targetX = (selectedIndex.coerceIn(0, 3)) * tabWidthPx
+            val springX by animateFloatAsState(
+                targetValue = if (isDragging) dragX else targetX,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "navGlassX",
             )
-            Spacer(Modifier.height(1.dp))
-            Text(
-                text = label,
-                color = if (active) palette.text else palette.subtext,
-                fontSize = 10.sp,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            val dragScale by animateFloatAsState(
+                targetValue = if (isDragging) 1.08f else 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+                label = "navGlassScale",
             )
+
+            val currentX = if (isDragging) dragX else springX
+            val stretch = if (isDragging) (1f + abs(dragVelocity).coerceAtMost(40f) * 0.003f) else 1f
+
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(currentX.roundToInt(), 0) }
+                    .width(tabWidthDp)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleX = dragScale * stretch
+                        scaleY = dragScale / stretch
+                    }
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                palette.pillActive.copy(alpha = 0.96f),
+                                palette.pillActive.copy(alpha = 0.78f),
+                            ),
+                        ),
+                    )
+                    .drawWithContent {
+                        drawContent()
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.08f),
+                                    Color.White.copy(alpha = if (isDragging) 0.72f else 0.42f),
+                                    Color.White.copy(alpha = 0.08f),
+                                ),
+                            ),
+                            start = Offset(size.height * 0.35f, 1.dp.toPx()),
+                            end = Offset(size.width - size.height * 0.35f, 1.dp.toPx()),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                        if (isDragging) {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.24f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(size.width * 0.5f, size.height * 0.45f),
+                                    radius = size.width * 0.75f,
+                                ),
+                            )
+                        }
+                    },
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(tabs.size, totalWidthPx, selectedIndex) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val maxLeft = (tabs.size - 1) * tabWidthPx
+                            fun indexForX(px: Float): Int =
+                                ((px / tabWidthPx).toInt()).coerceIn(0, tabs.lastIndex)
+                            fun dampedLeft(px: Float): Float {
+                                val raw = px - tabWidthPx * 0.5f
+                                return when {
+                                    raw < 0f -> (18f * tanh((raw / 60f).toDouble())).toFloat()
+                                    raw > maxLeft -> maxLeft + (18f * tanh(((raw - maxLeft) / 60f).toDouble())).toFloat()
+                                    else -> raw
+                                }
+                            }
+
+                            var lastX = down.position.x
+                            var currentIdx = indexForX(down.position.x)
+                            hoveredIndex = currentIdx
+                            dragX = dampedLeft(down.position.x)
+                            dragVelocity = 0f
+                            isDragging = true
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    isDragging = false
+                                    dragVelocity = 0f
+                                    val finalIdx = indexForX(change.position.x)
+                                    hoveredIndex = finalIdx
+                                    tabs[finalIdx].third.invoke()
+                                    break
+                                }
+                                change.consume()
+                                val px = change.position.x
+                                dragVelocity = px - lastX
+                                lastX = px
+                                dragX = dampedLeft(px)
+                                val nextIdx = indexForX(px)
+                                if (nextIdx != currentIdx) {
+                                    currentIdx = nextIdx
+                                    hoveredIndex = nextIdx
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                            isDragging = false
+                            dragVelocity = 0f
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val displayActive = if (isDragging) hoveredIndex else selectedIndex.coerceIn(0, tabs.lastIndex)
+                tabs.forEachIndexed { idx, (icon, label, _) ->
+                    val active = idx == displayActive
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (active) palette.blue else palette.subtext,
+                            modifier = Modifier.size(if (active && isDragging) 20.dp else 18.dp),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            color = if (active) palette.blue else palette.subtext,
+                            fontSize = 10.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -795,15 +1043,23 @@ fun AuthChallengeModal(
             }
         } else {
             if (canUseBiometrics) {
-                Button(
+                AppleTactileButton(
                     onClick = { onBiometricClick(trustedChoice) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.green, contentColor = Color.White),
+                    containerColor = palette.green,
+                    contentColor = Color.White,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
                 ) {
-                    Icon(Icons.Default.Fingerprint, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(tr("auth_btn_bio", emptyArray()))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = tr("auth_btn_bio", emptyArray()),
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.02).sp,
+                        )
+                    }
                 }
             } else {
                 Text(tr("bio_unavailable", emptyArray()), fontSize = 12.sp, color = palette.amber)

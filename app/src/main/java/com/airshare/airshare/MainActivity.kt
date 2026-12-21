@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -309,6 +310,13 @@ startActivity(fallback)
             "ru" -> "\uD83C\uDDF7\uD83C\uDDFA"
             "uk" -> "\uD83C\uDDFA\uD83C\uDDE6"
             else -> "\uD83C\uDF10"
+        }
+
+        BackHandler(enabled = showSplash) {
+            showSplash = false
+        }
+        BackHandler(enabled = drawerState.isOpen) {
+            scope.launch { drawerState.close() }
         }
 
         LaunchedEffect(toastEvent?.id) {
@@ -688,13 +696,24 @@ startActivity(fallback)
                             onClick = { showTransfersModal = true },
                         )
 
+                        val activeNavIndex = when {
+                            showFilesModal -> 1
+                            showDevicesModal -> 2
+                            drawerState.isOpen -> 3
+                            else -> 0
+                        }
                         OriginalBottomNav(
                             palette = palette,
+                            selectedIndex = activeNavIndex,
                             transferLabel = t("nav_transfer"),
                             filesLabel = t("nav_files"),
                             devicesLabel = t("nav_devices"),
                             settingsLabel = t("nav_settings"),
-                            onTransfer = { },
+                            onTransfer = {
+                                showFilesModal = false
+                                showDevicesModal = false
+                                if (drawerState.isOpen) scope.launch { drawerState.close() }
+                            },
                             onFiles = { showFilesModal = true },
                             onDevices = { showDevicesModal = true },
                             onSettings = { scope.launch { drawerState.open() } },
