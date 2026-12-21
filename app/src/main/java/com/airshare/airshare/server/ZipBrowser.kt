@@ -19,7 +19,7 @@ object ZipBrowser {
 
     fun sanitizeEntryPath(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
-        val norm = raw.replace('\\', '/').replace("\u0000", "").trim('/')
+        val norm = raw.replace('\\', '/').replace("\u0000", "").replace(Regex("/+"), "/").trim('/')
         if (norm.isEmpty()) return null
         val parts = norm.split('/')
         if (parts.any { it.isEmpty() || it == "." || it == ".." }) return null
