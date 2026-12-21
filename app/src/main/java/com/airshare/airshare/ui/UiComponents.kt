@@ -1174,7 +1174,7 @@ fun AppSplashOverlay(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "v2.1 • Fast Wi-Fi Transfer",
+                    text = "v2.2 • Fast Wi-Fi Transfer",
                     color = palette.subtext,
                     fontSize = 12.5.sp,
                 )

@@ -1,6 +1,6 @@
-AirShare PC v2.1.0:
-• Redesigned ambient cinema player with Picture-in-Picture, Mini-player & media controls
-• Unified Trash across Files and Gallery with one-tap restore
-• Faster device-based authentication (biometrics for trusted browsers, pairing for new devices)
-• Improved offline LAN stability, automatic web language sync, and 6 full languages
-• Security hardening and stability fixes
+AirShare PC v2.2.0:
+• Liquid Glass scrubbing navigation & tactile spring buttons (Android 13+ optical refraction + offline web UI)
+• Quick Look preview on Space in the web UI (photos, video, PDF, text & code)
+• Browse .zip archives like folders without extracting and download individual files
+• Predictive Back gesture support on Android
+• Lower PC/phone CPU & GPU load plus security and stability fixes
