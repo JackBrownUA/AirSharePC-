@@ -42,7 +42,6 @@ data class FailureState(
 
 object SecurityManager {
     const val RATE_LIMIT_MAX_ATTEMPTS = 5
-    const val RATE_LIMIT_BLOCK_MS = 300_000L
     const val SESSION_TTL_MS = 12 * 3600 * 1000L
     const val CHALLENGE_TTL_MS = 180_000L
     val LOCK_DURATIONS_MS = longArrayOf(300_000L, 900_000L, 3_600_000L)
