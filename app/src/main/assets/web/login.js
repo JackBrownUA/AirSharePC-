@@ -250,7 +250,7 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    const savedTheme = localStorage.getItem("airshare_theme") || window.__INIT_THEME__ || "dark";
+    let savedTheme = window.__INIT_THEME__ || "dark"; try { savedTheme = localStorage.getItem("airshare_theme") || savedTheme; } catch (_) {}
     document.body.classList.remove("dark", "light"); document.body.classList.add(savedTheme);
     document.documentElement.setAttribute("data-theme", savedTheme);
 
@@ -269,7 +269,7 @@
         document.documentElement.setAttribute("data-theme", cur);
         document.body.classList.remove("dark", "light");
         document.body.classList.add(cur);
-        localStorage.setItem("airshare_theme", cur);
+        try { localStorage.setItem("airshare_theme", cur); } catch (_) {}
         document.cookie = "airshare_theme=" + cur + "; path=/; max-age=31536000";
       });
     }

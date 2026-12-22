@@ -1296,9 +1296,22 @@ class HttpServer(
             return
         }
         val entries = mutableListOf<Pair<File, String>>()
+        val visitedDirs = HashSet<String>()
         val parentAbs = folder.parentFile?.absolutePath ?: storage.absolutePath
-        folder.walkTopDown().onEnter { d -> val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name; !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden))) }.forEach { f ->
+        var accBytes = 0L
+        val maxFiles = 15_000
+        for (f in folder.walkTopDown().onEnter { d ->
+            val canon = try { d.canonicalPath } catch (_: Exception) { return@onEnter false }
+            if (!visitedDirs.add(canon)) return@onEnter false
+            val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name
+            !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden)))
+        }) {
             if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
+                accBytes += f.length()
+                if (accBytes >= 0xFFFF_FFFFL || entries.size >= maxFiles) {
+                    sendJson(out, 413, JSONObject().put("error", AppI18n.tr(context, "web_zip_too_big", store.language)))
+                    return
+                }
                 val arc = f.absolutePath.removePrefix(parentAbs).trimStart(File.separatorChar).replace("\\", "/")
                 entries.add(f to arc)
             }
@@ -1322,7 +1335,17 @@ class HttpServer(
                 val arc = cand.absolutePath.removePrefix(rootAbs).trimStart(File.separatorChar).replace("\\", "/")
                 if (seen.add(arc)) entries.add(cand to arc)
             } else if (!useRoot && cand.isDirectory) {
-                cand.walkTopDown().onEnter { d -> val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name; !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden))) }.forEach { f ->
+                val visitedDirs = HashSet<String>()
+                for (f in cand.walkTopDown().onEnter { d ->
+                    val canon = try { d.canonicalPath } catch (_: Exception) { return@onEnter false }
+                    if (!visitedDirs.add(canon)) return@onEnter false
+                    val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name
+                    !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden)))
+                }) {
+                    if (entries.size >= 15_000) {
+                        sendJson(out, 413, JSONObject().put("error", AppI18n.tr(context, "web_zip_too_big", store.language)))
+                        return
+                    }
                     if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
                         val arc = f.absolutePath.removePrefix(rootAbs).trimStart(File.separatorChar).replace("\\", "/")
                         if (seen.add(arc)) entries.add(f to arc)

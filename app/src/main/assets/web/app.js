@@ -12,6 +12,16 @@
     return s;
   }
 
+  function safeLsGet(key, fallback) {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? fallback : v;
+    } catch (_) { return fallback; }
+  }
+  function safeLsSet(key, val) {
+    try { localStorage.setItem(key, val); } catch (_) {}
+  }
+
   const state = {
     tab: "files",
     relDir: "",
@@ -27,9 +37,9 @@
     galleryHasMore: false,
     galleryGroups: [],
     galleryAlbums: [],
-    parallaxEnabled: localStorage.getItem("airshare_parallax") !== "0",
-    previewEnabled: localStorage.getItem("airshare_preview") === "1",
-    wideView: localStorage.getItem("airshare_wide") === "1",
+    parallaxEnabled: safeLsGet("airshare_parallax", "1") !== "0",
+    previewEnabled: safeLsGet("airshare_preview", "0") === "1",
+    wideView: safeLsGet("airshare_wide", "0") === "1",
     pendingDeletePaths: [],
     pendingDeleteBase: "",
     pickerMode: "move",
@@ -470,7 +480,7 @@ if (btnHide) {
   scheduleSkeleton("files");
   let data;
   try {
-    const sortVal = localStorage.getItem("airshare_sort") || "date_desc";
+    const sortVal = safeLsGet("airshare_sort", "date_desc") || "date_desc";
     const [sKey, sOrder] = sortVal.split("_");
     const r = await fetch(`/api/list?dir=${encodeURIComponent(state.relDir)}&page=${state.page}&sort=${encodeURIComponent(sKey || "date")}&order=${encodeURIComponent(sOrder || "desc")}`, { signal });
     cancelSkeleton();
@@ -1479,7 +1489,7 @@ document.addEventListener("contextmenu", (e) => { if (e.target && e.target.close
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    const savedTheme = localStorage.getItem("airshare_theme") || window.__INIT_THEME__ || "dark";
+    const savedTheme = safeLsGet("airshare_theme", "") || window.__INIT_THEME__ || "dark";
     document.documentElement.setAttribute("data-theme", savedTheme);
   document.body.classList.remove("dark", "light"); document.body.classList.add(savedTheme); try { initSkyCanvas(); } catch (e) { console.error(e); }
     document.body.classList.toggle("wide-view", state.wideView); history.replaceState({ tab: "files", dir: "" }, "", window.location.pathname + window.location.search);
@@ -1514,7 +1524,7 @@ size_desc: t("web_sort_size_desc"),
 size_asc: t("web_sort_size_asc")
 };
 Array.from(sortEl.options).forEach(opt => { if (sortLabels[opt.value]) opt.textContent = sortLabels[opt.value]; });
-sortEl.value = localStorage.getItem("airshare_sort") || "date_desc";
+sortEl.value = safeLsGet("airshare_sort", "date_desc") || "date_desc";
 sortEl.addEventListener("change", () => {
 try { localStorage.setItem("airshare_sort", sortEl.value); } catch (_) {}
 state.page = 1;
@@ -1578,7 +1588,7 @@ if (tToggle) {
     document.documentElement.setAttribute("data-theme", cur);
     document.body.classList.remove("dark", "light");
     document.body.classList.add(cur);
-    localStorage.setItem("airshare_theme", cur); document.cookie = "airshare_theme=" + cur + "; path=/; max-age=31536000";
+    safeLsSet("airshare_theme", cur); document.cookie = "airshare_theme=" + cur + "; path=/; max-age=31536000";
   });
 }
 
@@ -1592,7 +1602,7 @@ if (tToggle) {
       state.wideView = !state.wideView;
       document.body.classList.toggle("wide-view", state.wideView);
       document.getElementById("btn-wide").classList.toggle("active", state.wideView);
-      localStorage.setItem("airshare_wide", state.wideView ? "1" : "0");
+      safeLsSet("airshare_wide", state.wideView ? "1" : "0");
       const moved = [];
       rows.forEach((r, i) => {
         const f = firstRects[i];
@@ -1633,13 +1643,13 @@ if (pToggle) {
   pToggle.checked = !!state.parallaxEnabled;
   pToggle.addEventListener("change", () => {
     state.parallaxEnabled = !!pToggle.checked;
-    localStorage.setItem("airshare_parallax", state.parallaxEnabled ? "1" : "0");
+    safeLsSet("airshare_parallax", state.parallaxEnabled ? "1" : "0");
   });
 }  
     const prevToggle = document.getElementById("previewToggle");
         if (prevToggle) {
           prevToggle.checked = !!state.previewEnabled;
-          prevToggle.addEventListener("change", () => { state.previewEnabled = !!prevToggle.checked; localStorage.setItem("airshare_preview", state.previewEnabled ? "1" : "0"); if ((state.tab === "files" || state.tab === "recent") && _lastItems && _lastItems.length) renderFileRows(_lastItems, _lastOpts); }); }
+          prevToggle.addEventListener("change", () => { state.previewEnabled = !!prevToggle.checked; safeLsSet("airshare_preview", state.previewEnabled ? "1" : "0"); if ((state.tab === "files" || state.tab === "recent") && _lastItems && _lastItems.length) renderFileRows(_lastItems, _lastOpts); }); }
         const upBtn = document.getElementById("btn-up-dir"); if (upBtn) upBtn.addEventListener("click", () => { if (state.zipPath) { if (state.zipInner) { const zp = state.zipInner.split("/").filter(Boolean); zp.pop(); openZipArchive(state.zipPath, zp.join("/")); } else { const parentDir = state.zipPath.includes("/") ? state.zipPath.slice(0, state.zipPath.lastIndexOf("/")) : ""; navigateToDir(parentDir, true); } return; } const parts = (state.relDir || "").split("/").filter(Boolean); parts.pop(); navigateToDir(parts.join("/"), true); });
     const toggleSelBtn = document.getElementById("btn-toggle-sel"); if (toggleSelBtn) toggleSelBtn.addEventListener("click", () => { if (state.selected.size > 0) { document.querySelectorAll("#content-area .file-cb").forEach(cb => { cb.checked = false; cb.dispatchEvent(new Event("change")); }); const sa = document.getElementById("cb-select-all"); if (sa) sa.checked = false; } else { document.querySelectorAll("#content-area .file-cb").forEach(cb => { cb.checked = !cb.checked; cb.dispatchEvent(new Event("change")); }); } });
 
@@ -1767,8 +1777,12 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
   }
 
 
-  setInterval(async () => {
+  let _lastStatusPollAt = 0;
+  async function pollServerStatus() {
     if (document.hidden) return;
+    const now = Date.now();
+    if (now - _lastStatusPollAt < 1000) return;
+    _lastStatusPollAt = now;
     try {
       const r = await fetch("/api/status");
       if (r.status === 401 || r.status === 403) {
@@ -1803,7 +1817,11 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
         reloadCurrentTab();
       }
     } catch (_) {}
-  }, 4000);
+  }
+  setInterval(pollServerStatus, 4000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) pollServerStatus();
+  });
 
   
     loadFiles();

@@ -53,6 +53,7 @@ class AirShareForegroundService : Service() {
         private const val NOTIF_TIMEOUT_ID = 1003
         private const val WATCHER_INTERVAL_MS = 3_000L
         private const val CLEANUP_EVERY_TICKS = 20
+        private const val WAKELOCK_RENEW_TICKS = 600
         private const val MAX_MISSING_WIFI_TICKS = 3
 
         fun start(context: Context) {
@@ -273,6 +274,9 @@ class AirShareForegroundService : Service() {
                 if (ticks % CLEANUP_EVERY_TICKS == 0) {
                     SecurityManager.cleanupExpired()
                 }
+                if (ticks % WAKELOCK_RENEW_TICKS == 0 && httpServer != null) {
+                    renewWakeLock()
+                }
                 val currentIp = store.getWifiIp()
                 if (currentIp == null) {
                     missingWifiTicks++
@@ -424,6 +428,19 @@ class AirShareForegroundService : Service() {
             }
         } catch (e: Exception) {
             AppLog.w(TAG, "acquireLocks failed", e)
+        }
+    }
+
+    private fun renewWakeLock() {
+        try {
+            val wl = wakeLock
+            if (wl != null) {
+                wl.acquire(6 * 60 * 60 * 1000L)
+            } else {
+                acquireLocks()
+            }
+        } catch (e: Exception) {
+            AppLog.w(TAG, "renewWakeLock failed", e)
         }
     }
 
