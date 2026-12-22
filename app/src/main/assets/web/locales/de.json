@@ -183,5 +183,10 @@
   "web_sort_size_desc": "Größe: Größte zuerst",
   "web_sort_size_asc": "Größe: Kleinste zuerst",
   "web_op_partial": "Fertig: {ok}, fehlgeschlagen: {failed}",
-  "web_video_error": "Video-Codec-/Stream-Fehler — bitte Herunterladen versuchen"
+  "web_video_error": "Video-Codec-/Stream-Fehler — bitte Herunterladen versuchen",
+  "web_video_loading": "Video wird geladen…",
+  "web_zip_error": "Ungültiges ZIP-Archiv",
+  "web_ql_loading": "Wird geladen…",
+  "web_ql_too_large": "Datei ist größer als 512 KB — zum vollständigen Anzeigen herunterladen.",
+  "web_ql_error": "Vorschau nicht verfügbar."
 }

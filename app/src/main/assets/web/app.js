@@ -799,6 +799,8 @@ if (btnHide) {
   let searchDebounce = null;
   async function runSearch(q, page = 1) {
     if (!q) { reloadCurrentTab(); return; }
+    state.zipPath = "";
+    state.zipInner = "";
     state.selected.clear();
     updateSelectionUi();
     document.getElementById("breadcrumbs").style.display = "none";
@@ -968,7 +970,7 @@ function formatCinemaTime(sec) {
 }
 
 function stopCinemaMedia(forceStop) {
-  if (_ambilightRaf) { cancelAnimationFrame(_ambilightRaf); _ambilightRaf = 0; } if (_resumeHideTimer) { clearTimeout(_resumeHideTimer); _resumeHideTimer = 0; } if (_resumeFadeTimer) { clearTimeout(_resumeFadeTimer); _resumeFadeTimer = 0; } const _rb = document.getElementById("cinema-resume"); if (_rb) { _rb.classList.remove("is-hiding"); _rb.style.display = "none"; }
+  if (_ambilightRaf) { cancelAnimationFrame(_ambilightRaf); _ambilightRaf = 0; } if (_resumeHideTimer) { clearTimeout(_resumeHideTimer); _resumeHideTimer = 0; } if (_resumeFadeTimer) { clearTimeout(_resumeFadeTimer); _resumeFadeTimer = 0; } const _rb = document.getElementById("cinema-resume"); if (_rb) { _rb.classList.remove("is-hiding"); _rb.style.display = "none"; } const _osd = document.getElementById("cinema-osd"); if (_osd) _osd.classList.remove("show");
   const modal = document.getElementById("modal-cinema");
   if (!forceStop && _cinemaMediaEl && document.pictureInPictureElement === _cinemaMediaEl) {
     if (modal) modal.classList.remove("open");
@@ -997,10 +999,40 @@ function stopCinemaMedia(forceStop) {
   }
 }
 
-function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? list : []; state.cinemaIdx = idx >= 0 && idx < state.cinemaList.length ? idx : 0; const entry = state.cinemaList[state.cinemaIdx]; if (!entry) return; if (entry.previewUrl) openCinema(entry.title, entry.previewUrl, entry.dlUrl, entry.kind); else openCinema(entry); } function stepCinema(delta) { if (!state.cinemaList || state.cinemaList.length < 2) return; const n = state.cinemaList.length; state.cinemaIdx = ((state.cinemaIdx || 0) + delta + n) % n; const entry = state.cinemaList[state.cinemaIdx]; if (entry.previewUrl) openCinema(entry.title, entry.previewUrl, entry.dlUrl, entry.kind); else openCinema(entry); } function openCinema(title, previewUrl, dlUrl, kind) {
+function readSavedPos(posKey) {
+  try {
+    const raw = localStorage.getItem(posKey);
+    if (!raw) return 0;
+    if (raw.startsWith("{")) {
+      const parsed = JSON.parse(raw);
+      return Number(parsed && parsed.t) || 0;
+    }
+    return parseFloat(raw) || 0;
+  } catch (_) { return 0; }
+}
+function writeSavedPos(posKey, sec) {
+  try {
+    localStorage.setItem(posKey, JSON.stringify({ t: Math.floor(sec), ts: Date.now() }));
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("airshare_pos_")) {
+        let ts = 0;
+        try { const v = localStorage.getItem(k); if (v && v.startsWith("{")) ts = JSON.parse(v).ts || 0; } catch (_) {}
+        keys.push({ k, ts });
+      }
+    }
+    if (keys.length > 40) {
+      keys.sort((a, b) => a.ts - b.ts);
+      for (let i = 0; i < keys.length - 40; i++) localStorage.removeItem(keys[i].k);
+    }
+  } catch (_) {}
+}
+function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? list : []; state.cinemaIdx = idx >= 0 && idx < state.cinemaList.length ? idx : 0; const entry = state.cinemaList[state.cinemaIdx]; if (!entry) return; if (entry.previewUrl) openCinema(entry.title, entry.previewUrl, entry.dlUrl, entry.kind, entry.rel_path); else openCinema(entry); } function stepCinema(delta) { if (!state.cinemaList || state.cinemaList.length < 2) return; const n = state.cinemaList.length; state.cinemaIdx = ((state.cinemaIdx || 0) + delta + n) % n; const entry = state.cinemaList[state.cinemaIdx]; if (entry.previewUrl) openCinema(entry.title, entry.previewUrl, entry.dlUrl, entry.kind, entry.rel_path); else openCinema(entry); } function openCinema(title, previewUrl, dlUrl, kind, relPath) {
   if (typeof title === "object" && title !== null) {
     const item = title;
     title = item.name || "";
+    relPath = item.rel_path || "";
     previewUrl = "/file/" + encPath(item.rel_path);
     dlUrl = previewUrl + "?download=1";
     kind = item.kind || "other";
@@ -1066,7 +1098,7 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
         body.innerHTML = `<div class="cinema-error-box"><p>${esc(vErr)}</p><a class="btn primary" href="${esc(dlUrl)}" download>${esc(t("web_ctx_download") || "Download")}</a></div>`;
         }); m.src = previewUrl;
     _cinemaMediaEl = m;
-    body.appendChild(m); m.play().catch(() => {}); if (isVid) { const pipBtn = document.getElementById("c-pip"); if (pipBtn) { pipBtn.style.display = document.pictureInPictureEnabled ? "" : "none"; pipBtn.onclick = async () => { if (m.readyState < 1) { toast("Video is loading..."); return; } try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else if (m.requestPictureInPicture) await m.requestPictureInPicture(); } catch (e) { toast("PiP error: " + (e && e.message ? e.message : e)); } }; } const miniBtn = document.getElementById("c-mini"); const cardEl = document.getElementById("cinema-card"); if (miniBtn && cardEl) { cardEl.classList.remove("mini-mode"); miniBtn.onclick = () => cardEl.classList.toggle("mini-mode"); } const resBox = document.getElementById("cinema-resume"); const resTxt = document.getElementById("c-resume-text"); const resBtn = document.getElementById("c-resume-btn"); const posKey = "airshare_pos_" + title; const dismissResume = (instant) => { clearTimeout(_resumeHideTimer); clearTimeout(_resumeFadeTimer); _resumeHideTimer = 0; _resumeFadeTimer = 0; if (!resBox) return; if (instant) { resBox.classList.remove("is-hiding"); resBox.style.display = "none"; } else { resBox.classList.add("is-hiding"); _resumeFadeTimer = setTimeout(() => { _resumeFadeTimer = 0; resBox.style.display = "none"; resBox.classList.remove("is-hiding"); }, 360); } }; const armResumeHide = (ms) => { clearTimeout(_resumeHideTimer); _resumeHideTimer = setTimeout(() => dismissResume(false), ms); }; dismissResume(true); let savedPos = 0; try { savedPos = parseFloat(localStorage.getItem(posKey) || "0"); } catch (_) {} if (savedPos > 5 && resBox && resTxt && resBtn) { const mm = Math.floor(savedPos / 60), ss = String(Math.floor(savedPos % 60)).padStart(2, "0"); resTxt.textContent = mm + ":" + ss; resBox.classList.remove("is-hiding"); resBox.style.display = "flex"; armResumeHide(5000); resBox.onmouseenter = () => { clearTimeout(_resumeHideTimer); _resumeHideTimer = 0; }; resBox.onmouseleave = () => { if (resBox.style.display !== "none" && !resBox.classList.contains("is-hiding")) armResumeHide(2500); }; resBtn.onclick = () => { m.currentTime = savedPos; dismissResume(true); }; m.addEventListener("seeking", () => { if (resBox.style.display !== "none") dismissResume(false); }, { once: true }); } m.addEventListener("timeupdate", () => { if (m.currentTime > 5) try { localStorage.setItem(posKey, String(Math.floor(m.currentTime))); } catch (_) {} }); }
+    body.appendChild(m); m.play().catch(() => {}); if (isVid) { const pipBtn = document.getElementById("c-pip"); if (pipBtn) { pipBtn.style.display = document.pictureInPictureEnabled ? "" : "none"; pipBtn.onclick = async () => { if (m.readyState < 1) { toast(t("web_video_loading")); return; } try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else if (m.requestPictureInPicture) await m.requestPictureInPicture(); } catch (e) { toast("PiP error: " + (e && e.message ? e.message : e)); } }; } const miniBtn = document.getElementById("c-mini"); const cardEl = document.getElementById("cinema-card"); if (miniBtn && cardEl) { cardEl.classList.remove("mini-mode"); miniBtn.onclick = () => cardEl.classList.toggle("mini-mode"); } const resBox = document.getElementById("cinema-resume"); const resTxt = document.getElementById("c-resume-text"); const resBtn = document.getElementById("c-resume-btn"); const posKey = "airshare_pos_" + (relPath || title); const dismissResume = (instant) => { clearTimeout(_resumeHideTimer); clearTimeout(_resumeFadeTimer); _resumeHideTimer = 0; _resumeFadeTimer = 0; if (!resBox) return; if (instant) { resBox.classList.remove("is-hiding"); resBox.style.display = "none"; } else { resBox.classList.add("is-hiding"); _resumeFadeTimer = setTimeout(() => { _resumeFadeTimer = 0; resBox.style.display = "none"; resBox.classList.remove("is-hiding"); }, 360); } }; const armResumeHide = (ms) => { clearTimeout(_resumeHideTimer); _resumeHideTimer = setTimeout(() => dismissResume(false), ms); }; dismissResume(true); const savedPos = readSavedPos(posKey); if (savedPos > 5 && resBox && resTxt && resBtn) { const mm = Math.floor(savedPos / 60), ss = String(Math.floor(savedPos % 60)).padStart(2, "0"); resTxt.textContent = mm + ":" + ss; resBox.classList.remove("is-hiding"); resBox.style.display = "flex"; armResumeHide(5000); resBox.onmouseenter = () => { clearTimeout(_resumeHideTimer); _resumeHideTimer = 0; }; resBox.onmouseleave = () => { if (resBox.style.display !== "none" && !resBox.classList.contains("is-hiding")) armResumeHide(2500); }; resBtn.onclick = () => { m.currentTime = savedPos; dismissResume(true); }; m.addEventListener("seeking", () => { if (resBox.style.display !== "none") dismissResume(false); }, { once: true }); } let lastSavedSec = -10; m.addEventListener("timeupdate", () => { const cur = Math.floor(m.currentTime || 0); if (Number.isFinite(m.duration) && m.duration > 10 && m.currentTime >= m.duration - 3) { try { localStorage.removeItem(posKey); } catch (_) {} lastSavedSec = cur; return; } if (cur > 5 && Math.abs(cur - lastSavedSec) >= 2) { lastSavedSec = cur; writeSavedPos(posKey, cur); } }); m.addEventListener("ended", () => { try { localStorage.removeItem(posKey); } catch (_) {} dismissResume(true); }); }
 
     if (controls) {
       controls.style.display = "none";
@@ -1614,6 +1646,8 @@ if (pToggle) {
     document.querySelectorAll(".tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         state.tab = btn.dataset.tab;
+        state.zipPath = "";
+        state.zipInner = "";
         document.getElementById("search-input").value = "";
         syncTabButtons();
         reloadCurrentTab();
@@ -1817,11 +1851,11 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
     } catch (err) {
       cancelSkeleton();
       if (err && err.name === "AbortError") return;
-      toast("ZIP error");
+      toast(t("web_zip_error"));
       return;
     }
     if (!data || !data.ok) {
-      toast((data && data.error) || "Invalid ZIP archive");
+      toast((data && data.error) || t("web_zip_error"));
       return;
     }
 
@@ -2031,7 +2065,7 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
     titleEl.textContent = item.name + (item.size_str ? " • " + item.size_str : "");
     dlEl.href = dlUrl;
     dlEl.setAttribute("download", item.name);
-    bodyEl.innerHTML = `<div class="ql-info">Loading…</div>`;
+    bodyEl.innerHTML = `<div class="ql-info">${esc(t("web_ql_loading"))}</div>`;
     modal.classList.add("open");
 
     if (isPdfFile(item.name)) {
@@ -2048,7 +2082,7 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
     if (isTextPreviewable(item.name)) {
       const maxBytes = 512 * 1024;
       if (item.size && item.size > maxBytes) {
-        bodyEl.innerHTML = `<div class="ql-info"><div>${esc(item.name)} (${esc(item.size_str || "")})</div><div>File is larger than 512 KB — download to view full contents.</div></div>`;
+        bodyEl.innerHTML = `<div class="ql-info"><div>${esc(item.name)} (${esc(item.size_str || "")})</div><div>${esc(t("web_ql_too_large"))}</div></div>`;
         return;
       }
       try {
@@ -2061,7 +2095,7 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
         bodyEl.innerHTML = "";
         bodyEl.appendChild(pre);
       } catch (_) {
-        bodyEl.innerHTML = `<div class="ql-info">Unable to preview file.</div>`;
+        bodyEl.innerHTML = `<div class="ql-info">${esc(t("web_ql_error"))}</div>`;
       }
       return;
     }

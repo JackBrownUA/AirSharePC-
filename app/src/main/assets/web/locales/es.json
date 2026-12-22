@@ -183,5 +183,10 @@
   "web_sort_size_desc": "Tamaño: mayor a menor",
   "web_sort_size_asc": "Tamaño: menor a mayor",
   "web_op_partial": "Completados {ok}, con error {failed}",
-  "web_video_error": "Error de códec/transmisión — intenta Descargar"
+  "web_video_error": "Error de códec/transmisión — intenta Descargar",
+  "web_video_loading": "Cargando vídeo…",
+  "web_zip_error": "Archivo ZIP no válido",
+  "web_ql_loading": "Cargando…",
+  "web_ql_too_large": "El archivo supera los 512 KB — descárgalo para verlo completo.",
+  "web_ql_error": "No se pudo previsualizar el archivo."
 }

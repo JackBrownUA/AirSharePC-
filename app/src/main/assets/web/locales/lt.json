@@ -183,5 +183,10 @@
   "web_sort_size_desc": "Dydis: didžiausi pirmi",
   "web_sort_size_asc": "Dydis: mažiausi pirmi",
   "web_op_partial": "Atlikta: {ok}, nepavyko: {failed}",
-  "web_video_error": "Vaizdo kodeko/srauto klaida — bandykite atsisiųsti"
+  "web_video_error": "Vaizdo kodeko/srauto klaida — bandykite atsisiųsti",
+  "web_video_loading": "Vaizdo įrašas kraunamas…",
+  "web_zip_error": "Netinkamas ZIP archyvas",
+  "web_ql_loading": "Kraunama…",
+  "web_ql_too_large": "Failas didesnis nei 512 KB — atsisiųskite, kad peržiūrėtumėte visą.",
+  "web_ql_error": "Nepavyko peržiūrėti failo."
 }

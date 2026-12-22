@@ -718,11 +718,17 @@ body.light .app-footer-pill {
   border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(15, 23, 42, 0.45);
 }
 .cinema-osd {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.94);
   z-index: 10; padding: 10px 20px; border-radius: 99px;
-  background: rgba(15, 23, 42, 0.85); color: #ffffff;
+  background: rgba(15, 23, 42, 0.82); color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.18);
-  font-size: 16px; font-weight: 700; pointer-events: none; backdrop-filter: blur(10px);
+  font-size: 16px; font-weight: 700; pointer-events: none; backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0; visibility: hidden;
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+}
+.cinema-osd.show {
+  opacity: 1; visibility: visible; transform: translate(-50%, -50%) scale(1);
 }
 @media (max-width: 760px) {
   #lbl-preview { display: none; }

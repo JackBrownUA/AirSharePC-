@@ -183,5 +183,10 @@
   "web_sort_size_desc": "Size: Largest",
   "web_sort_size_asc": "Size: Smallest",
   "web_op_partial": "Completed {ok}, failed {failed}",
-  "web_video_error": "Video codec/stream error — try Download"
+  "web_video_error": "Video codec/stream error — try Download",
+  "web_video_loading": "Video is loading…",
+  "web_zip_error": "Invalid ZIP archive",
+  "web_ql_loading": "Loading…",
+  "web_ql_too_large": "File is larger than 512 KB — download to view full contents.",
+  "web_ql_error": "Unable to preview file."
 }
