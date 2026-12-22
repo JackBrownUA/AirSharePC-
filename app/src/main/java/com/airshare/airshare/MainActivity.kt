@@ -89,6 +89,7 @@ import com.airshare.airshare.service.AirShareForegroundService
 import com.airshare.airshare.ui.AirSharePalettes
 import com.airshare.airshare.ui.AirShareTheme
 import com.airshare.airshare.ui.AppSplashOverlay
+import com.airshare.airshare.ui.AppleTactileButton
 import com.airshare.airshare.ui.AuthChallengeModal
 import com.airshare.airshare.ui.DrawerMenuRowItem
 import com.airshare.airshare.ui.OriginalBottomNav
@@ -982,19 +983,27 @@ startActivity(fallback)
                     onDismiss = { showSecurityModal = false },
                     buttons = {
                         TextButton(onClick = { showSecurityModal = false }) { Text(t("cancel"), color = palette.subtext) }
-                        Button(
+                        AppleTactileButton(
                             onClick = {
                                 if (SettingsStore.isWeakPin(pinInput.trim())) {
-                            pinError = t("pin_weak_error")
-                        } else {
-                            store.password = pinInput.trim()
-                            currentPin = store.password
-                            showSecurityModal = false
-                            AppState.showToast(t("pin_changed_all_disconnected"))
-                        }
+                                    pinError = t("pin_weak_error")
+                                } else {
+                                    store.password = pinInput.trim()
+                                    currentPin = store.password
+                                    showSecurityModal = false
+                                    AppState.showToast(t("pin_changed_all_disconnected"))
+                                }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.green, contentColor = Color.White),
-                        ) { Text(t("pin_save")) }
+                            containerColor = palette.green,
+                            contentColor = Color.White,
+                            modifier = Modifier.height(40.dp),
+                        ) {
+                            Text(
+                                text = t("pin_save"),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 18.dp),
+                            )
+                        }
                     },
                 ) {
                     Text(t("pin_subtitle"), fontSize = 12.5.sp, color = palette.subtext)
@@ -1030,7 +1039,7 @@ startActivity(fallback)
                     onDismiss = { showPortModal = false },
                     buttons = {
                         TextButton(onClick = { showPortModal = false }) { Text(t("cancel"), color = palette.subtext) }
-                        Button(
+                        AppleTactileButton(
                             onClick = {
                                 val p = portInput.toIntOrNull()
                                 if (p != null && p in 1024..65535) {
@@ -1039,8 +1048,16 @@ startActivity(fallback)
                                 }
                                 showPortModal = false
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.green, contentColor = Color.White),
-                        ) { Text(t("port_save")) }
+                            containerColor = palette.green,
+                            contentColor = Color.White,
+                            modifier = Modifier.height(40.dp),
+                        ) {
+                            Text(
+                                text = t("port_save"),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 18.dp),
+                            )
+                        }
                     },
                 ) {
                     Text(t("port_subtitle"), fontSize = 12.5.sp, color = palette.subtext)
@@ -1094,14 +1111,22 @@ startActivity(fallback)
                     onDismiss = { showAllStorageWarn = false },
                     buttons = {
                         TextButton(onClick = { showAllStorageWarn = false }) { Text(t("cancel"), color = palette.subtext) }
-                        Button(
+                        AppleTactileButton(
                             onClick = {
                                 store.activeFolderKey = "all"
                                 AppState.setActiveFolder("all")
                                 showAllStorageWarn = false
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.green, contentColor = Color.White),
-                        ) { Text(t("confirm_allow")) }
+                            containerColor = palette.green,
+                            contentColor = Color.White,
+                            modifier = Modifier.height(40.dp),
+                        ) {
+                            Text(
+                                text = t("confirm_allow"),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 18.dp),
+                            )
+                        }
                     },
                 ) {
                     Text(t("all_storage_warn_body"), fontSize = 12.5.sp, color = palette.subtext)

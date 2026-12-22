@@ -1984,8 +1984,8 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
         <div class="ql-head">
           <div class="ql-title" id="ql-title"></div>
           <div class="ql-actions">
-            <a class="btn" id="ql-dl" download>⬇</a>
-            <button type="button" class="btn" id="ql-close">✕</button>
+            <a class="mini-pill" id="ql-dl" download>⬇</a>
+            <button type="button" class="mini-pill" id="ql-close">✕</button>
           </div>
         </div>
         <div class="ql-body" id="ql-body"></div>

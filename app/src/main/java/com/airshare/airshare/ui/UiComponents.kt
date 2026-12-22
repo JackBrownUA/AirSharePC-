@@ -1078,11 +1078,13 @@ fun AuthChallengeModal(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 challenge.pairs.forEach { code ->
-                    Button(
+                    AppleTactileButton(
                         onClick = { onPairClick(code, trustedChoice) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.blue, contentColor = Color.White),
+                        containerColor = palette.blue,
+                        contentColor = Color.White,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp),
                     ) {
                         Text(code, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                     }
@@ -1110,7 +1112,7 @@ fun AuthChallengeModal(
                 }
             } else {
                 Text(tr("bio_unavailable", emptyArray()), fontSize = 12.sp, color = palette.amber)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { challenge.pairs.forEach { code -> Button(onClick = { onPairClick(code, trustedChoice) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = palette.blue, contentColor = Color.White)) { Text(code, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) } } }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { challenge.pairs.forEach { code -> AppleTactileButton(onClick = { onPairClick(code, trustedChoice) }, containerColor = palette.blue, contentColor = Color.White, modifier = Modifier.weight(1f).height(46.dp)) { Text(code, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) } } }
             }
         }
     }

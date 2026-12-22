@@ -110,8 +110,25 @@
     });
   }
 
-  function initAppleButtons() {
-    document.querySelectorAll(".btn-upload-hero, .mini-pill").forEach(bindAppleButton);
+  function initAppleButtons(root) {
+    (root || document).querySelectorAll(".btn-upload-hero, .mini-pill, .btn-primary").forEach(bindAppleButton);
+  }
+  function watchDynamicButtons() {
+    if (!document.body || document.body._appleWatchBound) return;
+    document.body._appleWatchBound = true;
+    const obs = new MutationObserver(function (records) {
+      for (let i = 0; i < records.length; i++) {
+        const added = records[i].addedNodes;
+        for (let j = 0; j < added.length; j++) {
+          const n = added[j];
+          if (n && n.nodeType === 1) {
+            if (n.matches && n.matches(".btn-upload-hero, .mini-pill, .btn-primary")) bindAppleButton(n);
+            if (n.querySelectorAll) initAppleButtons(n);
+          }
+        }
+      }
+    });
+    obs.observe(document.body, { childList: true });
   }
 
   function initLiquidTabs() {
@@ -436,6 +453,7 @@
   function boot() {
     injectLiquidGlassFilter();
     initAppleButtons();
+    watchDynamicButtons();
     initLiquidTabs();
   }
 
