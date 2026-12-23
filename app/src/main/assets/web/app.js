@@ -379,7 +379,7 @@ if (btnHide) {
   async function apiOp(op, body) {
     const r = await fetch("/api/op?op=" + encodeURIComponent(op), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-AirShare-Req": "1" },
       body: JSON.stringify(body || {})
     });
     if (r.status === 401) { window.location.href = "/"; return null; }
@@ -885,6 +885,7 @@ if (btnHide) {
           const verified = await new Promise((resolve, reject) => {
             const xhr = new XMLHttpRequest();
             xhr.open("POST", `/upload?dir=${encodeURIComponent(state.relDir)}&name=${encodeURIComponent(f.name)}`);
+            xhr.setRequestHeader("X-AirShare-Req", "1");
             if (sha) xhr.setRequestHeader("X-AirShare-SHA256", sha);
             xhr.upload.onprogress = (ev) => {
               if (ev.lengthComputable && ev.total > 0) {
@@ -1465,7 +1466,7 @@ document.addEventListener("contextmenu", (e) => { if (e.target && e.target.close
     setTxt("btn-logout", "🚪 " + (t("web_logout") || "Logout"));
     document.getElementById("btn-logout")?.addEventListener("click", async () => { 
       try  {
-        await fetch("/logout", { method: "POST" });  
+        await fetch("/logout", { method: "POST", headers: { "X-AirShare-Req": "1" } });  
     } catch (err) { 
         console.warn("logout failed", err); 
       }

@@ -355,6 +355,10 @@ class HttpServer(
             val lang = resolveLang(query, cookies, headers["accept-language"])
 
             if (method == "POST") {
+                if (headers["x-airshare-req"]?.trim() != "1") {
+                    sendText(out, 403, "Forbidden", "Forbidden")
+                    return
+                }
                 val hostHeader = headers["host"]?.trim() ?: ""
                 fun urlHostPort(rawUrl: String): String = try {
                     val uri = java.net.URI(rawUrl)

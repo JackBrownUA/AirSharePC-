@@ -164,7 +164,7 @@
     try {
       const r = await fetch("/auth/start", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-AirShare-Req": "1" },
         body: JSON.stringify({ mode, action: "login" })
       });
       const data = await r.json();
@@ -203,7 +203,7 @@
             stopPolling();
             const cr = await fetch("/auth/claim", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", "X-AirShare-Req": "1" },
               body: JSON.stringify({ cid: activeCid })
             });
             if (cr.ok) {
@@ -296,7 +296,7 @@
       const proof = sha256Hex(nd.nonce + ":" + pin);
       const r = await fetch("/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-AirShare-Req": "1" },
         body: JSON.stringify({ nonce: nd.nonce, proof, action: "login" })
       });
       const d = await r.json();
