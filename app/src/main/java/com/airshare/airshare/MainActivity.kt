@@ -35,7 +35,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Folder
@@ -177,6 +179,16 @@ startActivity(fallback)
                 startActivity(intent)
             } catch (_: Exception) {
                 startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                )
+            } catch (e: Exception) {
+                AppLog.w("MainActivity", "openAppDetailsSettings failed", e)
             }
         }
     }
@@ -475,7 +487,7 @@ startActivity(fallback)
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         Text(
-                                            text = AppI18n.tr(this@MainActivity, "status_port_pin", lang, "port" to currentPort, "pin" to currentPin),
+                                            text = AppI18n.tr(this@MainActivity, "status_port_pin", lang, "port" to currentPort, "pin" to currentPin.ifEmpty { "—" }),
                                             color = palette.subtext,
                                             fontSize = 11.5.sp,
                                         )
@@ -626,6 +638,7 @@ startActivity(fallback)
                                     Text(t("perm_grant"), color = palette.amber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
+                        }
                         if (!hasNotifPerm) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -646,7 +659,6 @@ startActivity(fallback)
                                     Text(t("perm_grant"), color = palette.blue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
-                        }
                         }
 
                         RadarHeroCard(
@@ -744,17 +756,21 @@ startActivity(fallback)
                     },
                     onDeny = {
                         SecurityManager.resolveChallenge(cid = ch.id, approve = false)
-                       if (ch.action == "role_select") {
-                        SecurityManager.removeSessionsForIp(ch.ip)
-                        com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
-                    } else { SecurityManager.registerChallengeRejection(ch.ip, ch.deviceId)  }
-                    AppState.setPendingChallenge(null)
+                        if (ch.action == "role_select") {
+                            SecurityManager.removeSessionsForIp(ch.ip)
+                            com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
+                            AppState.bumpDevices()
+                        } else {
+                            SecurityManager.registerChallengeRejection(ch.ip, ch.deviceId)
+                        }
+                        AppState.setPendingChallenge(null)
                     },
                     onCancel = {
                         SecurityManager.resolveChallenge(cid = ch.id, approve = false, cancelled = true)
                         if (ch.action == "role_select") {
                             SecurityManager.removeSessionsForIp(ch.ip)
                             com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
+                            AppState.bumpDevices()
                         } else {
                             SecurityManager.registerChallengeRejection(ch.ip, ch.deviceId)
                         }
@@ -986,6 +1002,9 @@ startActivity(fallback)
                                 } else {
                                     store.password = pinInput.trim()
                                     currentPin = store.password
+                                    SecurityManager.removeAllSessions()
+                                    com.airshare.airshare.server.HttpServer.closeAllSockets()
+                                    AppState.bumpDevices()
                                     showSecurityModal = false
                                     AppState.showToast(t("pin_changed_all_disconnected"))
                                 }
@@ -1007,6 +1026,7 @@ startActivity(fallback)
                         value = pinInput,
                         onValueChange = { pinInput = it.filter { c -> c in '0'..'9' }.take(12); pinError = null },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text(t("pin_new")) },
                     )
                     pinError?.let { Text(it, color = palette.red, fontSize = 12.sp) }
@@ -1018,7 +1038,9 @@ startActivity(fallback)
                         Text(t("pin_regenerate"), color = palette.blue)
                     }
                     TextButton(onClick = {
-                        copyToClipboard("AirShare PIN", currentPin, t("copied_clipboard"), sensitive = true)
+                        if (currentPin.isNotEmpty()) {
+                            copyToClipboard("AirShare PIN", currentPin, t("copied_clipboard"), sensitive = true)
+                        }
                     }) {
                         Text(t("pin_copy"), color = palette.blue)
                     }
@@ -1039,8 +1061,12 @@ startActivity(fallback)
                             onClick = {
                                 val p = portInput.toIntOrNull()
                                 if (p != null && p in 1024..65535) {
+                                    val changed = p != currentPort
                                     store.port = p
                                     currentPort = p
+                                    if (changed && serverRunning) {
+                                        AirShareForegroundService.start(this@MainActivity)
+                                    }
                                 }
                                 showPortModal = false
                             },
@@ -1060,9 +1086,10 @@ startActivity(fallback)
                     OutlinedTextField(
                         value = portInput,
                         onValueChange = { portInput = it.filter(Char::isDigit).take(5) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 Spacer(Modifier.height(4.dp))
                 val portRows = listOf(
                     listOf(8080, 8000, 8888, 3000),

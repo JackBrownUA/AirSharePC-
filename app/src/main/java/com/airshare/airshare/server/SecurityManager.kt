@@ -356,6 +356,12 @@ object SecurityManager {
 
     fun removeSession(token: String?) = synchronized(lock) { if (!token.isNullOrBlank()) sessions.remove(token) }
     fun removeSessionsForIp(ip: String) = synchronized(lock) { sessions.entries.removeIf { it.value.ip == ip } }
+    fun removeAllSessions() = synchronized(lock) {
+        sessionSecret = randomHex(16)
+        sessions.clear()
+        challenges.clear()
+        loginNonces.clear()
+    }
 
     fun cleanupExpired() = synchronized(lock) { val now = System.currentTimeMillis(); sessions.entries.removeIf { now - it.value.createdMs > SESSION_TTL_MS }; challenges.entries.removeIf { now - it.value.createdMs > CHALLENGE_TTL_MS }; loginNonces.entries.removeIf { now - it.value.createdMs > LOGIN_NONCE_TTL_MS } }
 

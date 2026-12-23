@@ -167,12 +167,16 @@
         headers: { "Content-Type": "application/json", "X-AirShare-Req": "1" },
         body: JSON.stringify({ mode, action: "login" })
       });
-      const data = await r.json();
+      const data = await r.json().catch(() => null);
       if (!r.ok) {
-        const msg = (r.status === 429 && data.retry_after)
+        const msg = (r.status === 429 && data && data.retry_after)
           ? t("web_rate_limit", { sec: data.retry_after })
-          : (data.error || "Error");
+          : ((data && data.error) || ("HTTP " + r.status));
         setStatus(msg, true);
+        return;
+      }
+      if (!data || !data.cid) {
+        setStatus("Error", true);
         return;
       }
       activeCid = data.cid; 
@@ -192,13 +196,14 @@
         if (!activeCid) return;
         try {
           const sr = await fetch("/auth/status?cid=" + encodeURIComponent(activeCid));
-          const sd = await sr.json();
+          const sd = await sr.json().catch(() => null);
           if (sr.status === 403) {
             stopPolling();
             codeEl.style.display = "none";
-            setStatus(sd.error || t("web_dev_blocked"), true);
+            setStatus((sd && sd.error) || t("web_dev_blocked"), true);
             return;
           }
+          if (!sd) return;
           if (sd.status === "approved") {
             stopPolling();
             const cr = await fetch("/auth/claim", {
@@ -209,7 +214,8 @@
             if (cr.ok) {
               window.location.href = "/";
             } else {
-              setStatus("Session claim failed", true);
+              const cd = await cr.json().catch(() => null);
+              setStatus((cd && cd.error) || "Session claim failed", true);
             }
           } else if (sd.status === "denied") {
             stopPolling();
@@ -288,9 +294,9 @@
     if (!pin) return;
     try {
       const nr = await fetch("/auth/nonce", { cache: "no-store" });
-      const nd = await nr.json();
+      const nd = await nr.json().catch(() => null);
       if (!nr.ok || !nd || !nd.nonce) {
-        setStatus((nd && nd.error) || "Network error", true);
+        setStatus((nd && nd.error) || ("HTTP " + nr.status), true);
         return;
       }
       const proof = sha256Hex(nd.nonce + ":" + pin);
@@ -299,11 +305,11 @@
         headers: { "Content-Type": "application/json", "X-AirShare-Req": "1" },
         body: JSON.stringify({ nonce: nd.nonce, proof, action: "login" })
       });
-      const d = await r.json();
-      if (r.ok && d.ok) {
+      const d = await r.json().catch(() => null);
+      if (r.ok && d && d.ok) {
         window.location.href = "/";
       } else {
-        setStatus(d.error || t("pin_hint"), true);
+        setStatus((d && d.error) || t("pin_hint"), true);
       }
     } catch (_) {
       setStatus("Network error", true);

@@ -114,4 +114,19 @@ class Audit2FixesTest {
         FileOps.invalidateSearchCache()
         assertEquals(2, FileOps.searchStorage(root, "note", "Folder").length())
     }
+
+    @Test
+    fun removeAllSessions_evictsSessionsAndPreservesBans() {
+        SecurityManager.resetAll()
+        val devId = "0123456789abcdef0123456789abcdef"
+        val tok = SecurityManager.createSessionToken("192.168.1.50", "84920173", trusted = true, deviceId = devId)
+        val nonce = SecurityManager.createLoginNonce("192.168.1.50")
+        SecurityManager.setIpDisconnected("192.168.1.99", true)
+
+        SecurityManager.removeAllSessions()
+
+        assertEquals(null, SecurityManager.getSession(tok, "192.168.1.50", "84920173", devId))
+        assertFalse(SecurityManager.consumeLoginNonce(nonce, "192.168.1.50"))
+        assertTrue(SecurityManager.isIpDisconnected("192.168.1.99"))
+    }
 }

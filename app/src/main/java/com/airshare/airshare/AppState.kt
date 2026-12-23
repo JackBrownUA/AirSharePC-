@@ -122,16 +122,16 @@ object AppState {
     }
 
     fun recordTransfer(entry: String, direction: String, transferId: String? = null) {
-        if (direction == "upload") _receivedCount.value += 1 else _sentCount.value += 1
         synchronized(transferLock) {
+            if (direction == "upload") _receivedCount.value += 1 else _sentCount.value += 1
             if (transferId != null) {
                 activeTransfers.remove(transferId)
             } else {
                 activeTransfers.remove("default")
             }
             publishTransferSnapshotLocked()
+            _transferHistory.value = (listOf(entry) + _transferHistory.value).take(50)
         }
-        _transferHistory.value = (listOf(entry) + _transferHistory.value).take(50)
     }
 
     fun setPendingChallenge(ch: AuthChallenge?) {

@@ -83,6 +83,8 @@ class AirShareForegroundService : Service() {
 
     @Volatile
     private var boundIp: String? = null
+    @Volatile
+    private var boundPort: Int = -1
     private var lanNetworkCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile
     private var activeLanNetwork: Network? = null
@@ -149,7 +151,8 @@ class AirShareForegroundService : Service() {
                 stopServerAndSelf()
                 return
             }
-            if (httpServer != null && boundIp == ip) {
+            val port = store.port
+            if (httpServer != null && boundIp == ip && boundPort == port) {
                 updateForegroundNotification()
                 return
             }
@@ -159,7 +162,6 @@ class AirShareForegroundService : Service() {
             registerLanNetworkCallback()
             acquireLocks()
 
-            val port = store.port
             val srv = createHttpServer()
             val ok = srv.start(ip, port)
             if (!ok) {
@@ -170,6 +172,7 @@ class AirShareForegroundService : Service() {
 
             httpServer = srv
             boundIp = ip
+            boundPort = port
             AppState.setActiveFolder(store.activeFolderKey)
             AppState.setServerRunning(true, "http://$ip:$port")
             updateForegroundNotification()
@@ -201,6 +204,7 @@ class AirShareForegroundService : Service() {
 
             httpServer = srv
             boundIp = newIp
+            boundPort = port
             AppState.setServerRunning(true, "http://$newIp:$port")
             updateForegroundNotification()
         }
@@ -484,6 +488,7 @@ class AirShareForegroundService : Service() {
             httpServer?.stop()
             httpServer = null
             boundIp = null
+            boundPort = -1
             unregisterLanNetworkCallback()
             SecurityManager.resetAll()
             AppState.setServerRunning(false)

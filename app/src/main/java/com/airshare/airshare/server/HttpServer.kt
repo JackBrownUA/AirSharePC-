@@ -131,6 +131,15 @@ class HttpServer(
                 try { s.close() } catch (e: Exception) { AppLog.w("HttpServer", "close ip socket failed", e) }
             }
         }
+        fun closeAllSockets() {
+            val snapshot = liveSocketsByIp.values.toList()
+            liveSocketsByIp.clear()
+            for (set in snapshot) {
+                for (s in set.toList()) {
+                    try { s.close() } catch (e: Exception) { AppLog.w("HttpServer", "close socket failed", e) }
+                }
+            }
+        }
     }
 
     private fun closeQuietly(c: java.io.Closeable?) { try { c?.close() } catch (e: Exception) { AppLog.w("HttpServer", "close failed", e) } }
@@ -506,7 +515,14 @@ class HttpServer(
                         val relDir = (query["dir"]?.firstOrNull() ?: "").replace("\u0000", "").replace("\\", "/").trim('/')
                         val storage = activeStorage()
                         val targetDir = if (relDir.isEmpty()) storage else File(storage, relDir)
-                        if (SecurityManager.isWithinStorage(storage, targetDir) && targetDir.isDirectory) {
+                        val safeRel = AccessPolicy.relativePath(storage, targetDir)
+                        val rootRel = if (safeRel == null) "" else toRootRel(activePrefix(storage), safeRel)
+                        val showHid = session.trusted && store.showHidden
+                        val hiddenSet = store.hiddenItems.toSet()
+                        val allowed = safeRel != null && targetDir.isDirectory &&
+                            !AccessPolicy.isInternalPath(rootRel) &&
+                            (showHid || safeRel.isEmpty() || (!AccessPolicy.isDotPath(rootRel) && !AccessPolicy.isHiddenPath(rootRel, hiddenSet)))
+                        if (allowed) {
                             statusObj.put("dir_mtime", targetDir.lastModified())
                         }
                     }
@@ -778,16 +794,20 @@ class HttpServer(
         val storage = activeStorage()
         val relDir = (query["path"]?.firstOrNull() ?: query["dir"]?.firstOrNull() ?: "").replace("\u0000", "").replace("\\", "/").trim('/')
         val dir = if (relDir.isEmpty()) storage else File(storage, relDir)
-        if (!SecurityManager.isWithinStorage(storage, dir) || !dir.isDirectory) {
-            sendJson(out, 404, JSONObject().put("error", "Directory not found"))
-            return
-        }
-
         val favorites = store.favorites
         val hiddenSet = store.hiddenItems.toSet()
         val showHidden = trusted && store.showHidden
         val prefix = activePrefix(storage)
         val rootDir = store.getRootStorageDir()
+
+        val safeRelDir = AccessPolicy.relativePath(storage, dir)
+        val rootRelDir = if (safeRelDir == null) "" else toRootRel(prefix, safeRelDir)
+        if (safeRelDir == null || !dir.isDirectory || AccessPolicy.isInternalPath(rootRelDir) ||
+            (!showHidden && safeRelDir.isNotEmpty() && (AccessPolicy.isDotPath(rootRelDir) || AccessPolicy.isHiddenPath(rootRelDir, hiddenSet)))
+        ) {
+            sendJson(out, 404, JSONObject().put("error", "Directory not found"))
+            return
+        }
 
         val cacheKey = try { dir.canonicalPath } catch (_: Exception) { dir.absolutePath }
         val dirMtime = dir.lastModified()
@@ -1056,8 +1076,12 @@ class HttpServer(
             ?: headers["x-file-name"]?.let { urlDecode(it) }
             ?: ""
         val filename = File(rawName.replace("\u0000", "").trim()).name
-        if (filename.isEmpty() || filename in setOf(".", "..")) {
+        if (filename.isEmpty() || filename in setOf(".", "..") || FileOps.isInternalHidden(filename)) {
             sendText(out, 400, "Bad Request", "Invalid filename")
+            return
+        }
+        if (!store.showHidden && filename.startsWith(".")) {
+            sendText(out, 403, "Forbidden", "Hidden filename requires Show Hidden")
             return
         }
         val storage = activeStorage()
@@ -1448,12 +1472,13 @@ class HttpServer(
         var accBytes = 0L
         val maxFiles = 15_000
         for (f in folder.walkTopDown().onEnter { d ->
+            if (try { java.nio.file.Files.isSymbolicLink(d.toPath()) } catch (_: Exception) { true }) return@onEnter false
             val canon = try { d.canonicalPath } catch (_: Exception) { return@onEnter false }
             if (!visitedDirs.add(canon)) return@onEnter false
             val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name
             !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden)))
         }) {
-            if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
+            if (f.isFile && !FileOps.isInternalHidden(f.name) && !(try { java.nio.file.Files.isSymbolicLink(f.toPath()) } catch (_: Exception) { true }) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
                 accBytes += f.length()
                 if (accBytes >= 0xFFFF_FFFFL || entries.size >= maxFiles) {
                     sendJson(out, 413, JSONObject().put("error", AppI18n.tr(context, "web_zip_too_big", store.language)))
@@ -1480,6 +1505,7 @@ class HttpServer(
             if (clean.isEmpty()) continue
             val cand = File(storage, clean)
             if (!SecurityManager.isWithinStorage(storage, cand) || !cand.exists()) continue
+            if (try { java.nio.file.Files.isSymbolicLink(cand.toPath()) } catch (_: Exception) { true }) continue
             if (cand.isFile && !FileOps.isInternalHidden(cand.name) && AccessPolicy.canRead(storage, cand, hidden, showHidden, useRoot, rootStorage)) {
                 val arc = cand.absolutePath.removePrefix(rootAbs).trimStart(File.separatorChar).replace("\\", "/")
                 if (seen.add(arc)) {
@@ -1493,12 +1519,13 @@ class HttpServer(
             } else if (!useRoot && cand.isDirectory) {
                 val visitedDirs = HashSet<String>()
                 for (f in cand.walkTopDown().onEnter { d ->
+                    if (try { java.nio.file.Files.isSymbolicLink(d.toPath()) } catch (_: Exception) { true }) return@onEnter false
                     val canon = try { d.canonicalPath } catch (_: Exception) { return@onEnter false }
                     if (!visitedDirs.add(canon)) return@onEnter false
                     val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name
                     !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden)))
                 }) {
-                    if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
+                    if (f.isFile && !FileOps.isInternalHidden(f.name) && !(try { java.nio.file.Files.isSymbolicLink(f.toPath()) } catch (_: Exception) { true }) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
                         val arc = f.absolutePath.removePrefix(rootAbs).trimStart(File.separatorChar).replace("\\", "/")
                         if (seen.add(arc)) {
                             accBytes += f.length()
@@ -1528,7 +1555,7 @@ class HttpServer(
         val head = StringBuilder()
             .append("HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\n")
             .append("Content-Disposition: ").append(SecurityManager.makeContentDisposition(zipName)).append("\r\n")
-            .append("X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n")
+            .append("X-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n")
         out.write(head.toString().toByteArray(Charsets.UTF_8))
         out.flush()
 
@@ -1576,7 +1603,7 @@ class HttpServer(
     }
 
     private fun serveAsset(out: OutputStream, rel: String) {
-        if (rel.contains("..") || rel.contains("\\") || rel.startsWith("/")) { sendText(out, 404, "Not Found", "Not Found"); return }
+        if (rel.contains("..") || rel.contains("\\") || rel.contains("\u0000") || rel.startsWith("/")) { sendText(out, 404, "Not Found", "Not Found"); return }
         val clean = rel
         val ctype = when {
             clean.endsWith(".css") -> "text/css; charset=utf-8"
