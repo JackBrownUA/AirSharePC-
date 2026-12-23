@@ -39,9 +39,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -518,7 +518,7 @@ startActivity(fallback)
                                     showPortModal = true
                                     scope.launch { drawerState.close() }
                                 }
-                                DrawerMenuRowItem(Icons.Default.HelpOutline, t("menu_help"), palette) {
+                                DrawerMenuRowItem(Icons.AutoMirrored.Filled.HelpOutline, t("menu_help"), palette) {
                                     showHelpModal = true
                                     scope.launch { drawerState.close() }
                                 }

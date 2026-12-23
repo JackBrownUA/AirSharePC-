@@ -208,6 +208,7 @@ object SecurityManager {
         challenges.clear()
         loginNonces.clear()
         failures.clear()
+        disconnectedIps.clear()
         disconnectedDeviceIds.clear()
         ipBannedDeviceIds.clear()
         notifiedIps.clear()
