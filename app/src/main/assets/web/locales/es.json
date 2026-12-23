@@ -188,5 +188,6 @@
   "web_zip_error": "Archivo ZIP no válido",
   "web_ql_loading": "Cargando…",
   "web_ql_too_large": "El archivo supera los 512 KB — descárgalo para verlo completo.",
-  "web_ql_error": "No se pudo previsualizar el archivo."
+  "web_ql_error": "No se pudo previsualizar el archivo.",
+  "help_hotspot_tip": "Consejo de seguridad: en redes Wi-Fi públicas o compartidas (hotel, cafetería, barco), la conexión más segura es activar el Punto de acceso (Hotspot) del teléfono y conectar el PC directamente. Así el tráfico queda cifrado con WPA2/WPA3 y no hay terceros en la red."
 }

@@ -1153,6 +1153,31 @@ startActivity(fallback)
                     buttons = { TextButton(onClick = { showHelpModal = false }) { Text(t("close"), color = palette.blue) } },
                 ) {
                     Text(t("help_body"), fontSize = 12.5.sp, color = palette.subtext)
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.green.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, palette.green.copy(alpha = 0.35f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(11.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = palette.green,
+                                modifier = Modifier.size(16.dp).padding(top = 1.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = t("help_hotspot_tip"),
+                                fontSize = 12.sp,
+                                color = palette.text,
+                            )
+                        }
+                    }
                 }
             }
         }

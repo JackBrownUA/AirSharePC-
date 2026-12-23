@@ -1,5 +1,6 @@
 package com.airshare.airshare.server
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -48,5 +49,23 @@ class SecurityManagerV2Test {
         assertFalse(globalOk)
         assertTrue(retrySec > 0)
         assertNotNull(SecurityManager.getSession(validTok, "192.168.1.50", "84920173"))
+    }
+
+    @Test
+    fun loginNonce_isOneTimeIpBoundAndMatchesSha256Proof() {
+        val nonce = SecurityManager.createLoginNonce("192.168.1.25")
+        assertEquals(32, nonce.length)
+        // Wrong IP cannot consume it
+        assertFalse(SecurityManager.consumeLoginNonce(nonce, "192.168.1.99"))
+        // Fresh nonce works once for the right IP
+        val nonce2 = SecurityManager.createLoginNonce("192.168.1.25")
+        assertTrue(SecurityManager.consumeLoginNonce(nonce2, "192.168.1.25"))
+        // Replay fails
+        assertFalse(SecurityManager.consumeLoginNonce(nonce2, "192.168.1.25"))
+        // Deterministic SHA-256 proof ("abc:12345678")
+        assertEquals(
+            "689fbe86c8d95fb2216d6e726928dfdfff6fb23e5f59a3a958172f1ba17d5179",
+            SecurityManager.computePinProof("abc", "12345678"),
+        )
     }
 }

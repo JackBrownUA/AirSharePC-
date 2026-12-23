@@ -407,6 +407,11 @@ class HttpServer(
                 sendJson(out, 200, JSONObject().put("status", st))
                 return
             }
+            if (method == "GET" && path == "/auth/nonce") {
+                val nonce = SecurityManager.createLoginNonce(ip)
+                sendJson(out, 200, JSONObject().put("nonce", nonce), extraHeaders = mapOf("Cache-Control" to "no-store"))
+                return
+            }
 
             if (method == "POST" && path == "/auth/start") {
                 handleAuthStart(ins, out, ip, headers, lang)
@@ -686,9 +691,14 @@ class HttpServer(
         }
         val raw = readBodyBytes(ins, headers, 8192).toString(Charsets.UTF_8)
         val obj = try { JSONObject(raw.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
-        val provided = obj.optString("pin", "").trim()
+        val nonce = obj.optString("nonce", "").trim()
+        val proof = obj.optString("proof", "").trim().lowercase(Locale.ROOT)
+        val proofOk = nonce.isNotEmpty() &&
+            SecurityManager.isValidSha256Hex(proof) &&
+            SecurityManager.consumeLoginNonce(nonce, ip) &&
+            SecurityManager.constantTimeEquals(proof, SecurityManager.computePinProof(nonce, store.password))
 
-        if (SecurityManager.constantTimeEquals(provided, store.password)) {
+        if (proofOk) {
             SecurityManager.clearAuthFailures(ip)
             val devId = deviceIdFrom(parseCookies(headers["cookie"])); val startTrusted = store.isDeviceTrusted(devId)
             if (!startTrusted) { val ch = SecurityManager.createChallenge(ip = ip, device = detectDeviceLabel(headers["user-agent"]), mode = "biometric", action = "role_select", deviceId = devId, knownTrusted = false); AppLog.w("HttpServer", "login role_select challenge=${ch.id} ip=$ip"); onChallengeCreated(ch) }

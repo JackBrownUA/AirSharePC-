@@ -188,5 +188,6 @@
   "web_zip_error": "Invalid ZIP archive",
   "web_ql_loading": "Loading…",
   "web_ql_too_large": "File is larger than 512 KB — download to view full contents.",
-  "web_ql_error": "Unable to preview file."
+  "web_ql_error": "Unable to preview file.",
+  "help_hotspot_tip": "Security tip: on public or shared Wi-Fi (hotel, cafe, ship), the most secure connection is to enable your phone's Wi-Fi Hotspot and connect your PC directly to it. Your traffic stays encrypted via WPA2/WPA3 with no outsiders on the network."
 }

@@ -44,6 +44,7 @@ object SecurityManager {
     const val RATE_LIMIT_MAX_ATTEMPTS = 5
     const val SESSION_TTL_MS = 12 * 3600 * 1000L
     const val CHALLENGE_TTL_MS = 180_000L
+    const val LOGIN_NONCE_TTL_MS = 60_000L
     val LOCK_DURATIONS_MS = longArrayOf(300_000L, 900_000L, 3_600_000L)
     const val GLOBAL_PIN_MAX_FAILS = 20
     const val GLOBAL_PIN_WINDOW_MS = 600_000L
@@ -63,8 +64,10 @@ object SecurityManager {
     private val rng = SecureRandom()
     private val lock = Any()
     private var sessionSecret = randomHex(16)
+    private data class LoginNonce(val ip: String, val createdMs: Long)
     private val sessions = LinkedHashMap<String, DeviceSession>()
     private val challenges = LinkedHashMap<String, AuthChallenge>()
+    private val loginNonces = LinkedHashMap<String, LoginNonce>()
     private val failures = HashMap<String, FailureState>()
     private val disconnectedIps = HashSet<String>()
     private val notifiedIps = HashSet<String>()
@@ -198,6 +201,7 @@ object SecurityManager {
         sessionSecret = randomHex(16)
         sessions.clear()
         challenges.clear()
+        loginNonces.clear()
         failures.clear()
         notifiedIps.clear()
         globalPinFails.clear()
@@ -302,7 +306,32 @@ object SecurityManager {
     fun removeSession(token: String?) = synchronized(lock) { if (!token.isNullOrBlank()) sessions.remove(token) }
     fun removeSessionsForIp(ip: String) = synchronized(lock) { sessions.entries.removeIf { it.value.ip == ip } }
 
-    fun cleanupExpired() = synchronized(lock) { val now = System.currentTimeMillis(); sessions.entries.removeIf { now - it.value.createdMs > SESSION_TTL_MS }; challenges.entries.removeIf { now - it.value.createdMs > CHALLENGE_TTL_MS } }
+    fun cleanupExpired() = synchronized(lock) { val now = System.currentTimeMillis(); sessions.entries.removeIf { now - it.value.createdMs > SESSION_TTL_MS }; challenges.entries.removeIf { now - it.value.createdMs > CHALLENGE_TTL_MS }; loginNonces.entries.removeIf { now - it.value.createdMs > LOGIN_NONCE_TTL_MS } }
+
+    fun createLoginNonce(ip: String): String = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        val cleanIp = normalizeIp(ip)
+        loginNonces.entries.removeIf { now - it.value.createdMs > LOGIN_NONCE_TTL_MS }
+        while (loginNonces.size >= 128) {
+            val firstKey = loginNonces.keys.firstOrNull() ?: break
+            loginNonces.remove(firstKey)
+        }
+        val nonce = randomHex(16)
+        loginNonces[nonce] = LoginNonce(cleanIp, now)
+        nonce
+    }
+
+    fun consumeLoginNonce(nonce: String?, ip: String): Boolean = synchronized(lock) {
+        if (nonce.isNullOrBlank()) return false
+        val rec = loginNonces.remove(nonce) ?: return false
+        val now = System.currentTimeMillis()
+        rec.ip == normalizeIp(ip) && (now - rec.createdMs) <= LOGIN_NONCE_TTL_MS
+    }
+
+    fun computePinProof(nonce: String, pin: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest("$nonce:$pin".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
 
     fun createChallenge(
         ip: String,

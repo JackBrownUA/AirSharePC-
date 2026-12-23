@@ -188,5 +188,6 @@
   "web_zip_error": "Ungültiges ZIP-Archiv",
   "web_ql_loading": "Wird geladen…",
   "web_ql_too_large": "Datei ist größer als 512 KB — zum vollständigen Anzeigen herunterladen.",
-  "web_ql_error": "Vorschau nicht verfügbar."
+  "web_ql_error": "Vorschau nicht verfügbar.",
+  "help_hotspot_tip": "Sicherheitstipp: In öffentlichen oder geteilten WLAN-Netzen (Hotel, Café, Schiff) ist der sicherste Weg, den WLAN-Hotspot am Telefon zu aktivieren und den PC direkt damit zu verbinden. So bleibt der Datenverkehr per WPA2/WPA3 verschlüsselt und es gibt keine Fremden im Netz."
 }
