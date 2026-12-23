@@ -739,7 +739,7 @@ startActivity(fallback)
                             store.trustDevice(ch.deviceId)
                         }
                         AppState.setPendingChallenge(null)
-                        if (!ok && status == "mismatch") SecurityManager.registerAuthFailure(ch.ip)
+                        if (!ok && status == "mismatch") SecurityManager.registerAuthFailure(ch.ip, ch.deviceId)
                         AppState.bumpDevices()
                     },
                     onDeny = {
@@ -747,7 +747,7 @@ startActivity(fallback)
                        if (ch.action == "role_select") {
                         SecurityManager.removeSessionsForIp(ch.ip)
                         com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
-                    } else { SecurityManager.registerChallengeRejection(ch.ip)  }
+                    } else { SecurityManager.registerChallengeRejection(ch.ip, ch.deviceId)  }
                     AppState.setPendingChallenge(null)
                     },
                     onCancel = {
@@ -756,7 +756,7 @@ startActivity(fallback)
                             SecurityManager.removeSessionsForIp(ch.ip)
                             com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
                         } else {
-                            SecurityManager.registerChallengeRejection(ch.ip)
+                            SecurityManager.registerChallengeRejection(ch.ip, ch.deviceId)
                         }
                         AppState.setPendingChallenge(null)
                     },

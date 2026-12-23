@@ -38,6 +38,8 @@ object AppState {
     private val _transferHistory = MutableStateFlow<List<String>>(emptyList())
     val transferHistory: StateFlow<List<String>> = _transferHistory.asStateFlow()
 
+    private val transferLock = Any()
+    private val activeTransfers = LinkedHashMap<String, TransferProgress>()
     private val _currentTransfer = MutableStateFlow(TransferProgress())
     val currentTransfer: StateFlow<TransferProgress> = _currentTransfer.asStateFlow()
 
@@ -58,7 +60,10 @@ object AppState {
         if (url.isNotEmpty() || !running) _serverUrl.value = url
         if (!running) {
             _pendingChallenge.value = null
-            _currentTransfer.value = TransferProgress()
+            synchronized(transferLock) {
+                activeTransfers.clear()
+                _currentTransfer.value = TransferProgress()
+            }
         }
     }
 
@@ -66,19 +71,66 @@ object AppState {
         _activeFolderKey.value = key
     }
 
-    fun updateTransferProgress(filename: String, done: Long, total: Long, direction: String) {
+    private fun publishTransferSnapshotLocked() {
+        if (activeTransfers.isEmpty()) {
+            _currentTransfer.value = TransferProgress()
+            return
+        }
+        val list = activeTransfers.values.toList()
+        if (list.size == 1) {
+            _currentTransfer.value = list[0]
+            return
+        }
+        val latest = list.last()
+        val doneSum = list.sumOf { it.transferredBytes }
+        val totalSum = list.sumOf { it.totalBytes.coerceAtLeast(it.transferredBytes) }
         _currentTransfer.value = TransferProgress(
-            filename = filename,
-            transferredBytes = done,
-            totalBytes = total,
-            direction = direction,
+            filename = "${latest.filename} (+${list.size - 1})",
+            transferredBytes = doneSum,
+            totalBytes = totalSum,
+            direction = latest.direction,
             active = true,
         )
     }
 
-    fun recordTransfer(entry: String, direction: String) {
+    fun updateTransferProgress(
+        filename: String,
+        done: Long,
+        total: Long,
+        direction: String,
+        transferId: String = "default",
+    ) {
+        synchronized(transferLock) {
+            activeTransfers.remove(transferId)
+            activeTransfers[transferId] = TransferProgress(
+                filename = filename,
+                transferredBytes = done,
+                totalBytes = total,
+                direction = direction,
+                active = true,
+            )
+            publishTransferSnapshotLocked()
+        }
+    }
+
+    fun finishTransfer(transferId: String) {
+        synchronized(transferLock) {
+            if (activeTransfers.remove(transferId) != null) {
+                publishTransferSnapshotLocked()
+            }
+        }
+    }
+
+    fun recordTransfer(entry: String, direction: String, transferId: String? = null) {
         if (direction == "upload") _receivedCount.value += 1 else _sentCount.value += 1
-        _currentTransfer.value = _currentTransfer.value.copy(active = false)
+        synchronized(transferLock) {
+            if (transferId != null) {
+                activeTransfers.remove(transferId)
+            } else {
+                activeTransfers.remove("default")
+            }
+            publishTransferSnapshotLocked()
+        }
         _transferHistory.value = (listOf(entry) + _transferHistory.value).take(50)
     }
 

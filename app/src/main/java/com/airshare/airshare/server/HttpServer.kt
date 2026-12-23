@@ -355,6 +355,7 @@ class HttpServer(
             val path = (if (qIdx >= 0) rawTarget.substring(0, qIdx) else rawTarget).replace("\u0000", "")
             val query = parseQuery(if (qIdx >= 0) rawTarget.substring(qIdx + 1) else null)
             val cookies = parseCookies(headers["cookie"])
+            val reqDevId = cookies["airshare_dev"]?.takeIf { SecurityManager.isValidDeviceId(it) } ?: ""
             val lang = resolveLang(query, cookies, headers["accept-language"])
 
             if (method == "POST") {
@@ -399,7 +400,7 @@ class HttpServer(
                 return
             }
 
-            if (SecurityManager.isIpDisconnected(ip)) {
+            if (SecurityManager.isIpDisconnected(ip, reqDevId)) {
                 if (path.startsWith("/api/") || path.startsWith("/auth/") || path == "/login" || path == "/upload") {
                     sendJson(out, 403, JSONObject().put("error", AppI18n.tr(context, "web_dev_blocked", lang)))
                 } else {
@@ -445,7 +446,7 @@ class HttpServer(
 
             
 
-            val session = SecurityManager.getSession(cookies["airshare_auth"], ip, store.password)
+            val session = SecurityManager.getSession(cookies["airshare_auth"], ip, store.password, reqDevId)
             if (session == null) {
                 if (path.startsWith("/api/") || path == "/upload") {
                     sendJson(out, 401, JSONObject().put("error", "Unauthorized"))
@@ -496,7 +497,22 @@ class HttpServer(
                             .put("items", FileOps.listTrashItems(storage))
                     )
                 }
-               method == "GET" && path == "/api/status" -> { sendJson(out, 200, JSONObject().put("trusted", session.trusted).put("active_folder", store.activeFolderKey).put("show_hidden", session.trusted && store.showHidden).put("lang", lang)) }
+                method == "GET" && path == "/api/status" -> {
+                    val statusObj = JSONObject()
+                        .put("trusted", session.trusted)
+                        .put("active_folder", store.activeFolderKey)
+                        .put("show_hidden", session.trusted && store.showHidden)
+                        .put("lang", lang)
+                    if (query.containsKey("dir")) {
+                        val relDir = (query["dir"]?.firstOrNull() ?: "").replace("\u0000", "").replace("\\", "/").trim('/')
+                        val storage = activeStorage()
+                        val targetDir = if (relDir.isEmpty()) storage else File(storage, relDir)
+                        if (SecurityManager.isWithinStorage(storage, targetDir) && targetDir.isDirectory) {
+                            statusObj.put("dir_mtime", targetDir.lastModified())
+                        }
+                    }
+                    sendJson(out, 200, statusObj)
+                }
                 method == "GET" && path == "/api/search" -> {
                     val q = query["q"]?.firstOrNull() ?: ""
                     val page = (query["page"]?.firstOrNull()?.toIntOrNull() ?: 1).coerceAtLeast(1)
@@ -651,8 +667,15 @@ class HttpServer(
         AppState.showToast(AppI18n.tr(context, "toast_connected", store.language, "dev" to osName, "ip" to ip))
     }
 
-    private fun handleAuthStart(ins: InputStream, out: OutputStream, ip: String, headers: Map<String, String>, lang: String) { val (startOk, startRetry) = SecurityManager.checkAuthStartLimit(ip); if (!startOk) { AppLog.w("HttpServer", "auth/start 429 ip=$ip retry=${startRetry}s"); sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to startRetry)).put("retry_after", startRetry), extraHeaders = mapOf("Retry-After" to startRetry.toString())); return }
-        val (rateOk, retrySec) = SecurityManager.checkRateLimit(ip)
+    private fun handleAuthStart(ins: InputStream, out: OutputStream, ip: String, headers: Map<String, String>, lang: String) {
+        val reqDev = parseCookies(headers["cookie"])["airshare_dev"]?.takeIf { SecurityManager.isValidDeviceId(it) } ?: ""
+        val (startOk, startRetry) = SecurityManager.checkAuthStartLimit(ip)
+        if (!startOk) {
+            AppLog.w("HttpServer", "auth/start 429 ip=$ip retry=${startRetry}s")
+            sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to startRetry)).put("retry_after", startRetry), extraHeaders = mapOf("Retry-After" to startRetry.toString()))
+            return
+        }
+        val (rateOk, retrySec) = SecurityManager.checkRateLimit(ip, reqDev)
         if (!rateOk) {
             sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to retrySec)).put("retry_after", retrySec))
             return
@@ -691,7 +714,7 @@ class HttpServer(
             sendJson(out, 401, JSONObject().put("error", "Not approved"))
             return
         }
-        SecurityManager.clearAuthFailures(ip)
+        SecurityManager.clearAuthFailures(ip, ch.deviceId)
         if (ch.trusted && ch.deviceId.isNotBlank()) store.trustDevice(ch.deviceId)
         val tok = SecurityManager.createSessionToken(ip, store.password, ch.trusted, ch.deviceId); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = if (ch.deviceId.isNotBlank()) "$authCookie\r\nSet-Cookie: airshare_dev=${ch.deviceId}; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000" else authCookie
         sendJson(
@@ -703,7 +726,14 @@ class HttpServer(
     }
 
     private fun handlePinLogin(ins: InputStream, out: OutputStream, ip: String, headers: Map<String, String>, lang: String) {
-        val (globalOk, globalRetry) = SecurityManager.checkGlobalPinLimit(); if (!globalOk) { sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to globalRetry)), extraHeaders = mapOf("Retry-After" to globalRetry.toString())); return }; val (rateOk, retrySec) = SecurityManager.checkRateLimit(ip)
+        val reqCookies = parseCookies(headers["cookie"])
+        val existingDevId = reqCookies["airshare_dev"]?.takeIf { SecurityManager.isValidDeviceId(it) } ?: ""
+        val (globalOk, globalRetry) = SecurityManager.checkGlobalPinLimit()
+        if (!globalOk) {
+            sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to globalRetry)), extraHeaders = mapOf("Retry-After" to globalRetry.toString()))
+            return
+        }
+        val (rateOk, retrySec) = SecurityManager.checkRateLimit(ip, existingDevId)
         if (!rateOk) {
             sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to retrySec)), extraHeaders = mapOf("Retry-After" to retrySec.toString()))
             return
@@ -718,10 +748,17 @@ class HttpServer(
             SecurityManager.constantTimeEquals(proof, SecurityManager.computePinProof(nonce, store.password))
 
         if (proofOk) {
-            SecurityManager.clearAuthFailures(ip)
-            val devId = deviceIdFrom(parseCookies(headers["cookie"])); val startTrusted = store.isDeviceTrusted(devId)
-            if (!startTrusted) { val ch = SecurityManager.createChallenge(ip = ip, device = detectDeviceLabel(headers["user-agent"]), mode = "biometric", action = "role_select", deviceId = devId, knownTrusted = false); AppLog.w("HttpServer", "login role_select challenge=${ch.id} ip=$ip"); onChallengeCreated(ch) }
-            val tok = SecurityManager.createSessionToken(ip, store.password, trusted = startTrusted, deviceId = devId); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = "$authCookie\r\nSet-Cookie: airshare_dev=$devId; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000"
+            val devId = deviceIdFrom(reqCookies)
+            SecurityManager.clearAuthFailures(ip, devId)
+            val startTrusted = store.isDeviceTrusted(devId)
+            if (!startTrusted) {
+                val ch = SecurityManager.createChallenge(ip = ip, device = detectDeviceLabel(headers["user-agent"]), mode = "biometric", action = "role_select", deviceId = devId, knownTrusted = false)
+                AppLog.w("HttpServer", "login role_select challenge=${ch.id} ip=$ip")
+                onChallengeCreated(ch)
+            }
+            val tok = SecurityManager.createSessionToken(ip, store.password, trusted = startTrusted, deviceId = devId)
+            val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"
+            val cookieHeader = "$authCookie\r\nSet-Cookie: airshare_dev=$devId; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000"
             sendJson(
                 out,
                 200,
@@ -731,11 +768,13 @@ class HttpServer(
             return
         }
 
-        val (count, locked) = SecurityManager.registerAuthFailure(ip)
+        val (count, locked) = SecurityManager.registerAuthFailure(ip, existingDevId)
         AppState.showToast(AppI18n.tr(context, "toast_bad_pin", store.language, "ip" to ip), "error")
         if (locked) onLockoutAlert(ip, count)
         val code = if (locked) 429 else 401
-        val retryAfter = if (locked) SecurityManager.checkRateLimit(ip).second else 0; val err = if (locked) AppI18n.tr(context, "web_rate_limit", lang, "sec" to retryAfter) else AppI18n.tr(context, "pin_hint", lang); sendJson(out, code, JSONObject().put("error", err), extraHeaders = if (locked) mapOf("Retry-After" to retryAfter.toString()) else emptyMap())
+        val retryAfter = if (locked) SecurityManager.checkRateLimit(ip, existingDevId).second else 0
+        val err = if (locked) AppI18n.tr(context, "web_rate_limit", lang, "sec" to retryAfter) else AppI18n.tr(context, "pin_hint", lang)
+        sendJson(out, code, JSONObject().put("error", err), extraHeaders = if (locked) mapOf("Retry-After" to retryAfter.toString()) else emptyMap())
     }
 
     private fun handleApiList(out: OutputStream, query: Map<String, List<String>>, trusted: Boolean, lang: String) {
@@ -1015,6 +1054,7 @@ class HttpServer(
             return
         }
 
+        val transferId = "up_${Thread.currentThread().id}_${SecurityManager.randomHex(4)}"
         val tmpFile = File(targetDir, ".airshare_${Thread.currentThread().id}_${SecurityManager.randomHex(4)}.part")
         val md = MessageDigest.getInstance("SHA-256")
         try {
@@ -1034,7 +1074,7 @@ class HttpServer(
                     val now = System.currentTimeMillis()
                     if (now - lastProg >= 150L || remaining == 0L) {
                         lastProg = now
-                        AppState.updateTransferProgress(filename, received, length, "upload")
+                        AppState.updateTransferProgress(filename, received, length, "upload", transferId)
                     }
                 }
             }
@@ -1063,13 +1103,15 @@ class HttpServer(
             FileOps.notifyMediaScanner(context, listOf(dest.absolutePath))
             mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache(); invalidateDirListCache()
             val lbl = AppI18n.tr(context, "uploaded", store.language)
-            AppState.recordTransfer("${dest.name} ($lbl • ${SettingsStore.formatSize(received)})", "upload")
+            AppState.recordTransfer("${dest.name} ($lbl • ${SettingsStore.formatSize(received)})", "upload", transferId)
             onTransferCompleted()
             sendText(out, 200, "OK", "OK", extraHeaders = mapOf("X-Verified-SHA256" to actualSha))
         } catch (e: Exception) {
             AppLog.w("HttpServer", "upload failed", e)
             tmpFile.delete()
             sendText(out, 500, "Internal Server Error", "Upload error")
+        } finally {
+            AppState.finishTransfer(transferId)
         }
     }
 
@@ -1163,32 +1205,37 @@ class HttpServer(
         out.flush()
         if (headOnly || contentLen == 0L) return
 
+        val transferId = if (forceAttach) "dl_${Thread.currentThread().id}_${SecurityManager.randomHex(4)}" else null
         val buf = ByteArray(STREAM_BUF)
         var left = contentLen
         var done = start
         var lastProg = 0L; var firstChunk = true
-        RandomAccessFile(file, "r").use { raf ->
-            raf.seek(start)
-            while (left > 0L) {
-                val r = raf.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
-                if (r <= 0) break
-                out.write(buf, 0, r); if (firstChunk) { out.flush(); firstChunk = false }
-                left -= r
-                done += r
-                if (forceAttach) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastProg >= 150L || left == 0L) {
-                        lastProg = now
-                        AppState.updateTransferProgress(file.name, done, size, "download")
+        try {
+            RandomAccessFile(file, "r").use { raf ->
+                raf.seek(start)
+                while (left > 0L) {
+                    val r = raf.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
+                    if (r <= 0) break
+                    out.write(buf, 0, r); if (firstChunk) { out.flush(); firstChunk = false }
+                    left -= r
+                    done += r
+                    if (transferId != null) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastProg >= 150L || left == 0L) {
+                            lastProg = now
+                            AppState.updateTransferProgress(file.name, done, size, "download", transferId)
+                        }
                     }
                 }
             }
-        }
-        out.flush()
-        if (forceAttach && start == 0L && left == 0L) {
-            val lbl = AppI18n.tr(context, "downloaded", store.language)
-            AppState.recordTransfer("${file.name} ($lbl • ${SettingsStore.formatSize(size)})", "download")
-            onTransferCompleted()
+            out.flush()
+            if (transferId != null && start == 0L && left == 0L) {
+                val lbl = AppI18n.tr(context, "downloaded", store.language)
+                AppState.recordTransfer("${file.name} ($lbl • ${SettingsStore.formatSize(size)})", "download", transferId)
+                onTransferCompleted()
+            }
+        } finally {
+            if (transferId != null) AppState.finishTransfer(transferId)
         }
     }
 
@@ -1427,6 +1474,7 @@ class HttpServer(
         out.write(head.toString().toByteArray(Charsets.UTF_8))
         out.flush()
 
+        val transferId = "zip_${Thread.currentThread().id}_${SecurityManager.randomHex(4)}"
         val guarded = GuardedOutputStream(out)
         val buf = ByteArray(STREAM_BUF)
         var done = 0L
@@ -1449,7 +1497,7 @@ class HttpServer(
                                 val now = System.currentTimeMillis()
                                 if (now - lastProg >= 200L) {
                                     lastProg = now
-                                    AppState.updateTransferProgress(zipName, done, total, "download")
+                                    AppState.updateTransferProgress(zipName, done, total, "download", transferId)
                                 }
                             }
                             zos.closeEntry()
@@ -1460,10 +1508,12 @@ class HttpServer(
                 }
             }
             val lbl = AppI18n.tr(context, "downloaded", store.language)
-            AppState.recordTransfer("$zipName ($lbl • ${SettingsStore.formatSize(done)})", "download")
+            AppState.recordTransfer("$zipName ($lbl • ${SettingsStore.formatSize(done)})", "download", transferId)
             onTransferCompleted()
         } catch (e: ClientGoneException) {
             AppLog.w("Zip", "client disconnected after $done bytes", e)
+        } finally {
+            AppState.finishTransfer(transferId)
         }
     }
 

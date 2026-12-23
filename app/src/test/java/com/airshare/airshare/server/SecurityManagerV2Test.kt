@@ -68,4 +68,66 @@ class SecurityManagerV2Test {
             SecurityManager.computePinProof("abc", "12345678"),
         )
     }
+
+    @Test
+    fun deviceIdRateLimit_blocksEvenAfterIpChange() {
+        val devId = "abcdef0123456789abcdef0123456789"
+        for (i in 1..SecurityManager.RATE_LIMIT_MAX_ATTEMPTS) {
+            SecurityManager.registerAuthFailure("192.168.1.${10 + i}", devId)
+        }
+        val (okSameDevNewIp, sec) = SecurityManager.checkRateLimit("192.168.1.250", devId)
+        assertFalse(okSameDevNewIp)
+        assertTrue(sec > 0)
+        // Unrelated device on fresh IP is still allowed
+        assertTrue(SecurityManager.checkRateLimit("192.168.1.250", "11111111111111111111111111111111").first)
+    }
+
+    @Test
+    fun setIpDisconnected_blocksLinkedDeviceIdAcrossIpChangeAndUnblocksCleanly() {
+        val devId = "1234567890abcdef1234567890abcdef"
+        val tok = SecurityManager.createSessionToken("192.168.1.40", "84920173", true, devId)
+        assertNotNull(SecurityManager.getSession(tok, "192.168.1.40", "84920173", devId))
+
+        SecurityManager.setIpDisconnected("192.168.1.40", true)
+        assertTrue(SecurityManager.isIpDisconnected("192.168.1.40"))
+        assertTrue(SecurityManager.isIpDisconnected("192.168.1.99", devId))
+        assertNull(SecurityManager.getSession(tok, "192.168.1.99", "84920173", devId))
+
+        SecurityManager.setIpDisconnected("192.168.1.40", false)
+        assertFalse(SecurityManager.isIpDisconnected("192.168.1.40"))
+        assertFalse(SecurityManager.isIpDisconnected("192.168.1.99", devId))
+    }
+
+    @Test
+    fun getSession_survivesDhcpIpChangeWhenDeviceIdMatches() {
+        val devId = "fedcba0987654321fedcba0987654321"
+        val tok = SecurityManager.createSessionToken("192.168.1.60", "84920173", true, devId)
+        // Wrong IP without matching deviceId fails
+        assertNull(SecurityManager.getSession(tok, "192.168.1.61", "84920173", ""))
+        // Wrong IP with matching deviceId succeeds and rebinds IP
+        val session = SecurityManager.getSession(tok, "192.168.1.61", "84920173", devId)
+        assertNotNull(session)
+        assertEquals("192.168.1.61", session?.ip)
+    }
+
+    @Test
+    fun appState_concurrentTransfersAggregateAndCleanUp() {
+        com.airshare.airshare.AppState.setServerRunning(false)
+        com.airshare.airshare.AppState.updateTransferProgress("a.mp4", 40L, 100L, "upload", "t1")
+        com.airshare.airshare.AppState.updateTransferProgress("b.mp4", 60L, 200L, "upload", "t2")
+        val combined = com.airshare.airshare.AppState.currentTransfer.value
+        assertTrue(combined.active)
+        assertEquals(100L, combined.transferredBytes)
+        assertEquals(300L, combined.totalBytes)
+        assertEquals("b.mp4 (+1)", combined.filename)
+
+        com.airshare.airshare.AppState.finishTransfer("t1")
+        val remaining = com.airshare.airshare.AppState.currentTransfer.value
+        assertTrue(remaining.active)
+        assertEquals("b.mp4", remaining.filename)
+        assertEquals(60L, remaining.transferredBytes)
+
+        com.airshare.airshare.AppState.finishTransfer("t2")
+        assertFalse(com.airshare.airshare.AppState.currentTransfer.value.active)
+    }
 }

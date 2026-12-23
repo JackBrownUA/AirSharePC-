@@ -11,7 +11,7 @@ import javax.crypto.spec.SecretKeySpec
 
 data class DeviceSession(
     val token: String,
-    val ip: String,
+    @Volatile var ip: String,
     val pwd: String,
     @Volatile var trusted: Boolean,
     val createdMs: Long,
@@ -70,6 +70,8 @@ object SecurityManager {
     private val loginNonces = LinkedHashMap<String, LoginNonce>()
     private val failures = HashMap<String, FailureState>()
     private val disconnectedIps = HashSet<String>()
+    private val disconnectedDeviceIds = HashSet<String>()
+    private val ipBannedDeviceIds = HashMap<String, MutableSet<String>>()
     private val notifiedIps = HashSet<String>()
     private val hashCache: MutableMap<String, String> = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<String, String>(64, 0.75f, true) {
@@ -206,6 +208,8 @@ object SecurityManager {
         challenges.clear()
         loginNonces.clear()
         failures.clear()
+        disconnectedDeviceIds.clear()
+        ipBannedDeviceIds.clear()
         notifiedIps.clear()
         globalPinFails.clear()
         globalPinBlockedUntilMs = 0L
@@ -215,17 +219,28 @@ object SecurityManager {
         private fun normalizeIp(ip: String): String = ip.substringAfterLast("•").trim()
     
     fun setIpDisconnected(ip: String, disconnected: Boolean) = synchronized(lock) {
-            val clean = normalizeIp(ip)
-            if (disconnected) {
+        val clean = normalizeIp(ip)
+        if (disconnected) {
             disconnectedIps.add(clean)
             notifiedIps.remove(clean)
-            sessions.entries.removeIf { it.value.ip == clean }
+            val linkedDevs = HashSet<String>()
+            sessions.values.filter { it.ip == clean && isValidDeviceId(it.deviceId) }.forEach { linkedDevs.add(it.deviceId) }
+            challenges.values.filter { it.ip == clean && isValidDeviceId(it.deviceId) }.forEach { linkedDevs.add(it.deviceId) }
+            if (linkedDevs.isNotEmpty()) {
+                disconnectedDeviceIds.addAll(linkedDevs)
+                ipBannedDeviceIds.getOrPut(clean) { HashSet() }.addAll(linkedDevs)
+            }
+            sessions.entries.removeIf { it.value.ip == clean || (it.value.deviceId.isNotBlank() && it.value.deviceId in linkedDevs) }
         } else {
             disconnectedIps.remove(clean)
+            ipBannedDeviceIds.remove(clean)?.let { disconnectedDeviceIds.removeAll(it) }
         }
     }
 
-    fun isIpDisconnected(ip: String): Boolean = synchronized(lock) { val clean = normalizeIp(ip); clean in disconnectedIps }
+    fun isIpDisconnected(ip: String, deviceId: String = ""): Boolean = synchronized(lock) {
+        val clean = normalizeIp(ip)
+        clean in disconnectedIps || (isValidDeviceId(deviceId) && deviceId in disconnectedDeviceIds)
+    }
 
     fun markIpNotified(ip: String): Boolean = synchronized(lock) { val clean = normalizeIp(ip); notifiedIps.add(clean) }
 
@@ -239,26 +254,37 @@ object SecurityManager {
             sessions.values.any { it.ip == clean && it.trusted }
     }
 
-    fun checkRateLimit(ip: String): Pair<Boolean, Int> = synchronized(lock) {
-        val now = System.currentTimeMillis()
-        val rec = failures[ip] ?: return true to 0
+    private fun failureKeys(ip: String, deviceId: String): List<String> =
+        if (isValidDeviceId(deviceId)) listOf(ip, "dev:$deviceId") else listOf(ip)
+
+    private fun checkKeyRateLimitLocked(key: String, now: Long): Pair<Boolean, Int> {
+        val rec = failures[key] ?: return true to 0
         if (rec.blockedUntilMs > now) {
             val sec = ((rec.blockedUntilMs - now) / 1000L).toInt() + 1
             return false to sec
         }
-            if (rec.lastFailMs > 0L && now - rec.lastFailMs > 86_400_000L) {
-            failures.remove(ip)
-            return@synchronized true to 0
+        if (rec.lastFailMs > 0L && now - rec.lastFailMs > 86_400_000L) {
+            failures.remove(key)
+            return true to 0
         }
         if (rec.blockedUntilMs > 0L) {
-            failures[ip] = rec.copy(count = 0, blockedUntilMs = 0L)
+            failures[key] = rec.copy(count = 0, blockedUntilMs = 0L)
         }
-        true to 0
+        return true to 0
     }
 
-    fun registerAuthFailure(ip: String): Pair<Int, Boolean> = synchronized(lock) {
+    fun checkRateLimit(ip: String, deviceId: String = ""): Pair<Boolean, Int> = synchronized(lock) {
         val now = System.currentTimeMillis()
-              val rawPrev = failures[ip]
+        var maxSec = 0
+        for (key in failureKeys(ip, deviceId)) {
+            val (ok, sec) = checkKeyRateLimitLocked(key, now)
+            if (!ok && sec > maxSec) maxSec = sec
+        }
+        if (maxSec > 0) false to maxSec else true to 0
+    }
+
+    private fun incrementFailureKeyLocked(key: String, now: Long): Pair<Int, Boolean> {
+        val rawPrev = failures[key]
         val prev = if (rawPrev != null && rawPrev.lastFailMs > 0L && now - rawPrev.lastFailMs > 86_400_000L) null else rawPrev
         val level = prev?.lockLevel ?: 0
         val baseCount = if (prev != null && (prev.blockedUntilMs == 0L || prev.blockedUntilMs > now)) prev.count else 0
@@ -266,7 +292,19 @@ object SecurityManager {
         val locked = nextCount >= RATE_LIMIT_MAX_ATTEMPTS
         val blockedUntil = if (locked) now + LOCK_DURATIONS_MS[level.coerceAtMost(LOCK_DURATIONS_MS.lastIndex)] else 0L
         val nextLevel = if (locked) level + 1 else level
-        failures[ip] = FailureState(nextCount, blockedUntil, nextLevel, now)
+        failures[key] = FailureState(nextCount, blockedUntil, nextLevel, now)
+        return nextCount to (blockedUntil > now)
+    }
+
+    fun registerAuthFailure(ip: String, deviceId: String = ""): Pair<Int, Boolean> = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        var maxCount = 0
+        var anyLocked = false
+        for (key in failureKeys(ip, deviceId)) {
+            val (c, l) = incrementFailureKeyLocked(key, now)
+            if (c > maxCount) maxCount = c
+            if (l) anyLocked = true
+        }
         globalPinFails.addLast(now)
         while (globalPinFails.isNotEmpty() && now - globalPinFails.first() > GLOBAL_PIN_WINDOW_MS) {
             globalPinFails.removeFirst()
@@ -275,11 +313,13 @@ object SecurityManager {
             globalPinBlockedUntilMs = now + GLOBAL_PIN_BLOCK_MS
             globalPinFails.clear()
         }
-        nextCount to (blockedUntil > now)
+        maxCount to anyLocked
     }
 
-    fun clearAuthFailures(ip: String) = synchronized(lock) {
-        failures.remove(ip)
+    fun clearAuthFailures(ip: String, deviceId: String = "") = synchronized(lock) {
+        for (key in failureKeys(ip, deviceId)) {
+            failures.remove(key)
+        }
     }
 
     fun createSessionToken(ip: String, pwd: String, trusted: Boolean, deviceId: String = ""): String = synchronized(lock) {
@@ -295,14 +335,22 @@ object SecurityManager {
         tok
     }
 
-    fun getSession(token: String?, ip: String, expectedPwd: String): DeviceSession? = synchronized(lock) {
+    fun getSession(token: String?, ip: String, expectedPwd: String, deviceId: String = ""): DeviceSession? = synchronized(lock) {
         if (token.isNullOrBlank()) return null
         val s = sessions[token] ?: return null
         if (System.currentTimeMillis() - s.createdMs > SESSION_TTL_MS) {
             sessions.remove(token)
             return null
         }
-        if (s.ip == ip && constantTimeEquals(s.pwd, expectedPwd)) return s
+        if (!constantTimeEquals(s.pwd, expectedPwd)) return null
+        if (s.ip == ip) return s
+        if (isValidDeviceId(deviceId) && s.deviceId.isNotBlank() && constantTimeEquals(s.deviceId, deviceId)) {
+            val cleanIp = normalizeIp(ip)
+            if (cleanIp !in disconnectedIps && deviceId !in disconnectedDeviceIds) {
+                s.ip = cleanIp
+                return s
+            }
+        }
         null
     }
 
@@ -440,7 +488,7 @@ object SecurityManager {
             if ((now - v.createdMs) > CHALLENGE_TTL_MS) {
                 it.remove()
                 if (v.status == "pending") {
-                    recordChallengeRejectionLocked(v.ip, now)
+                    recordChallengeRejectionLocked(v.ip, v.deviceId, now)
                 }
             }
         }
@@ -471,29 +519,32 @@ object SecurityManager {
         true to 0
     }
 
-    private fun recordChallengeRejectionLocked(ip: String, now: Long): Boolean {
-        val history = rejectionHistory.getOrPut(ip) { ArrayDeque() }
-        while (history.isNotEmpty() && now - history.first() > 600_000L) {
-            history.removeFirst()
+    private fun recordChallengeRejectionLocked(ip: String, deviceId: String, now: Long): Boolean {
+        var lockedAny = false
+        for (key in failureKeys(ip, deviceId)) {
+            val history = rejectionHistory.getOrPut(key) { ArrayDeque() }
+            while (history.isNotEmpty() && now - history.first() > 600_000L) {
+                history.removeFirst()
+            }
+            history.addLast(now)
+            if (history.size >= 3) {
+                history.clear()
+                val prev = failures[key]
+                val level = prev?.lockLevel ?: 0
+                failures[key] = FailureState(
+                    count = RATE_LIMIT_MAX_ATTEMPTS,
+                    blockedUntilMs = now + 600_000L,
+                    lockLevel = level + 1,
+                    lastFailMs = now,
+                )
+                lockedAny = true
+            }
         }
-        history.addLast(now)
-        if (history.size >= 3) {
-            history.clear()
-            val prev = failures[ip]
-            val level = prev?.lockLevel ?: 0
-            failures[ip] = FailureState(
-                count = RATE_LIMIT_MAX_ATTEMPTS,
-                blockedUntilMs = now + 600_000L,
-                lockLevel = level + 1,
-                lastFailMs = now,
-            )
-            return true
-        }
-        return false
+        return lockedAny
     }
 
-    fun registerChallengeRejection(ip: String): Boolean = synchronized(lock) {
-        recordChallengeRejectionLocked(ip, System.currentTimeMillis())
+    fun registerChallengeRejection(ip: String, deviceId: String = ""): Boolean = synchronized(lock) {
+        recordChallengeRejectionLocked(ip, deviceId, System.currentTimeMillis())
     }
 
     fun getDeviceIdsForIp(ip: String): Set<String> = synchronized(lock) {
