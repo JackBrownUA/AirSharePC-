@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,6 +118,7 @@ fun AppleTactileButton(
     content: @Composable () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    val currentOnClick by rememberUpdatedState(onClick)
     var pressed by remember { mutableStateOf(false) }
     var btnSize by remember { mutableStateOf(IntSize.Zero) }
     var touchPos by remember { mutableStateOf(Offset.Zero) }
@@ -193,7 +195,7 @@ fun AppleTactileButton(
                     )
                 }
             }
-            .pointerInput(onClick) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val start = down.position
@@ -212,7 +214,7 @@ fun AppleTactileButton(
                             dragDelta = Offset.Zero
                             if (!cancelled && inside) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onClick()
+                                currentOnClick()
                             }
                             break
                         }
@@ -1005,7 +1007,7 @@ fun OriginalModalDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     buttons()

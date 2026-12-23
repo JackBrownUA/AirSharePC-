@@ -1326,6 +1326,8 @@ class HttpServer(
         val entries = mutableListOf<Pair<File, String>>()
         val seen = HashSet<String>()
         val rootAbs = storage.absolutePath
+        var accBytes = 0L
+        val maxFiles = 15_000
         for (raw in relPaths) {
             val clean = raw.replace("\u0000", "").replace("\\", "/").trimStart('/')
             if (clean.isEmpty()) continue
@@ -1333,7 +1335,14 @@ class HttpServer(
             if (!SecurityManager.isWithinStorage(storage, cand) || !cand.exists()) continue
             if (cand.isFile && !FileOps.isInternalHidden(cand.name) && AccessPolicy.canRead(storage, cand, hidden, showHidden, useRoot, rootStorage)) {
                 val arc = cand.absolutePath.removePrefix(rootAbs).trimStart(File.separatorChar).replace("\\", "/")
-                if (seen.add(arc)) entries.add(cand to arc)
+                if (seen.add(arc)) {
+                    accBytes += cand.length()
+                    if (accBytes >= 0xFFFF_FFFFL || entries.size >= maxFiles) {
+                        sendJson(out, 413, JSONObject().put("error", AppI18n.tr(context, "web_zip_too_big", store.language)))
+                        return
+                    }
+                    entries.add(cand to arc)
+                }
             } else if (!useRoot && cand.isDirectory) {
                 val visitedDirs = HashSet<String>()
                 for (f in cand.walkTopDown().onEnter { d ->
@@ -1342,13 +1351,16 @@ class HttpServer(
                     val r = AccessPolicy.relativePath(rootStorage, d) ?: d.name
                     !AccessPolicy.isInternalPath(r) && (showHidden || (!AccessPolicy.isDotPath(r) && !AccessPolicy.isHiddenPath(r, hidden)))
                 }) {
-                    if (entries.size >= 15_000) {
-                        sendJson(out, 413, JSONObject().put("error", AppI18n.tr(context, "web_zip_too_big", store.language)))
-                        return
-                    }
                     if (f.isFile && !FileOps.isInternalHidden(f.name) && SecurityManager.isWithinStorage(storage, f) && AccessPolicy.canRead(storage, f, hidden, showHidden, false, rootStorage)) {
                         val arc = f.absolutePath.removePrefix(rootAbs).trimStart(File.separatorChar).replace("\\", "/")
-                        if (seen.add(arc)) entries.add(f to arc)
+                        if (seen.add(arc)) {
+                            accBytes += f.length()
+                            if (accBytes >= 0xFFFF_FFFFL || entries.size >= maxFiles) {
+                                sendJson(out, 413, JSONObject().put("error", AppI18n.tr(context, "web_zip_too_big", store.language)))
+                                return
+                            }
+                            entries.add(f to arc)
+                        }
                     }
                 }
             }

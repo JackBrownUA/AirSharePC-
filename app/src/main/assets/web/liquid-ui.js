@@ -50,8 +50,10 @@
       btn.style.setProperty("--light", (Math.max(0, press.at) * 0.26).toFixed(3));
 
       if (m1 || m2 || m3) {
+        btn.classList.add("is-animating");
         rafId = requestAnimationFrame(render);
       } else {
+        btn.classList.remove("is-animating");
         lastTs = 0;
         if (activeId === null && press.to === 0) {
           btn.style.transform = "";
@@ -61,6 +63,7 @@
 
     function kick() {
       if (!rafId) {
+        btn.classList.add("is-animating");
         lastTs = 0;
         rafId = requestAnimationFrame(render);
       }

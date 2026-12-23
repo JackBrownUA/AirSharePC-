@@ -1023,6 +1023,7 @@ function readSavedPos(posKey) {
 function writeSavedPos(posKey, sec) {
   try {
     localStorage.setItem(posKey, JSON.stringify({ t: Math.floor(sec), ts: Date.now() }));
+    if (localStorage.length <= 42) return;
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
