@@ -873,8 +873,46 @@ if (btnHide) {
     return s + "s";
   }
 
+  async function collectDroppedFiles(dataTransfer) {
+    const out = [];
+    if (!dataTransfer) return out;
+    const items = dataTransfer.items;
+    if (items && items.length && typeof items[0].webkitGetAsEntry === "function") {
+      const entries = [];
+      for (let i = 0; i < items.length; i++) {
+        const entry = items[i].webkitGetAsEntry();
+        if (entry) entries.push(entry);
+      }
+      const walkEntry = async (entry, relSubDir) => {
+        if (entry.isFile) {
+          const file = await new Promise((resolve) => entry.file(resolve, () => resolve(null)));
+          if (file) out.push({ file, relSubDir });
+        } else if (entry.isDirectory) {
+          const nextDir = relSubDir ? (relSubDir + "/" + entry.name) : entry.name;
+          const reader = entry.createReader();
+          while (true) {
+            const batch = await new Promise((resolve) => reader.readEntries(resolve, () => resolve([])));
+            if (!batch || !batch.length) break;
+            for (let i = 0; i < batch.length; i++) {
+              await walkEntry(batch[i], nextDir);
+            }
+          }
+        }
+      };
+      for (let i = 0; i < entries.length; i++) {
+        await walkEntry(entries[i], "");
+      }
+      if (out.length) return out;
+    }
+    const files = dataTransfer.files || [];
+    for (let i = 0; i < files.length; i++) out.push({ file: files[i], relSubDir: "" });
+    return out;
+  }
+
   async function uploadFiles(fileList) {
     if (!state.trusted || !fileList || !fileList.length) return;
+    const entries = Array.from(fileList).map((item) => (item && item.file ? item : { file: item, relSubDir: "" })).filter((e) => e && e.file);
+    if (!entries.length) return;
     const prog = document.getElementById("upload-progress");
     const statusTxt = document.getElementById("upload-status-text");
     const fill = document.getElementById("upload-fill");
@@ -898,22 +936,25 @@ if (btnHide) {
     }
 
     try {
-      for (let i = 0; i < fileList.length; i++) {
+      for (let i = 0; i < entries.length; i++) {
         if (cancelled) break;
-        const f = fileList[i];
+        const f = entries[i].file;
+        const relSubDir = entries[i].relSubDir || "";
+        const destDir = relSubDir ? (state.relDir ? state.relDir + "/" + relSubDir : relSubDir) : state.relDir;
+        const dispName = relSubDir ? (relSubDir + "/" + f.name) : f.name;
         try {
-          statusTxt.textContent = `${f.name} (${i + 1}/${fileList.length})...`;
+          statusTxt.textContent = `${dispName} (${i + 1}/${entries.length})...`;
           fill.style.width = "2%";
           const sha = await sha256File(f, (pct) => {
             const p = Math.round(pct * 100);
             fill.style.width = Math.max(2, Math.round(pct * 20)) + "%";
             const lbl = t("web_hashing", { pct: p });
             const hashText = lbl && lbl !== "web_hashing" ? lbl : `SHA-256 ${p}%`;
-            statusTxt.textContent = `${f.name} (${i + 1}/${fileList.length}) • ${hashText}`;
+            statusTxt.textContent = `${dispName} (${i + 1}/${entries.length}) • ${hashText}`;
           }, () => cancelled);
 
           if (cancelled) break;
-          statusTxt.textContent = `${f.name} (${i + 1}/${fileList.length})`;
+          statusTxt.textContent = `${dispName} (${i + 1}/${entries.length})`;
           const verified = await new Promise((resolve, reject) => {
             const xhr = new XMLHttpRequest();
             activeXhr = xhr;
@@ -921,7 +962,7 @@ if (btnHide) {
             let lastLoaded = 0;
             let lastUiTs = 0;
             let emaBps = 0;
-            xhr.open("POST", `/upload?dir=${encodeURIComponent(state.relDir)}&name=${encodeURIComponent(f.name)}`);
+            xhr.open("POST", `/upload?dir=${encodeURIComponent(destDir)}&name=${encodeURIComponent(f.name)}`);
             xhr.setRequestHeader("X-AirShare-Req", "1");
             if (sha) xhr.setRequestHeader("X-AirShare-SHA256", sha);
             xhr.upload.onprogress = (ev) => {
@@ -941,7 +982,7 @@ if (btnHide) {
                   lastUiTs = now;
                   const spd = formatUploadSpeed(emaBps);
                   const eta = (emaBps > 0 && ev.loaded < ev.total) ? formatUploadEta((ev.total - ev.loaded) / emaBps) : "";
-                  let info = `${f.name} (${i + 1}/${fileList.length}) • ${pct}%`;
+                  let info = `${dispName} (${i + 1}/${entries.length}) • ${pct}%`;
                   if (spd) info += ` • ${spd}`;
                   if (eta) info += ` • ~${eta}`;
                   statusTxt.textContent = info;
@@ -1744,16 +1785,21 @@ if (pToggle) {
     dz.addEventListener("click", () => document.getElementById("file-input").click());
     dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
     dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
-    dz.addEventListener("drop", (e) => {
+    dz.addEventListener("drop", async (e) => {
       e.preventDefault();
       dz.classList.remove("dragover");
-      uploadFiles(e.dataTransfer.files);
+      const dropped = await collectDroppedFiles(e.dataTransfer);
+      if (dropped.length) uploadFiles(dropped);
     });
   const hdz = document.getElementById("header-dropzone");
 if (hdz) {
   ["dragenter", "dragover"].forEach(ev => hdz.addEventListener(ev, (e) => { e.preventDefault(); hdz.classList.add("drag-over"); }));
   ["dragleave", "drop"].forEach(ev => hdz.addEventListener(ev, (e) => { e.preventDefault(); hdz.classList.remove("drag-over"); }));
-  hdz.addEventListener("drop", (e) => { if (state.trusted && e.dataTransfer?.files?.length) uploadFiles(e.dataTransfer.files); });
+  hdz.addEventListener("drop", async (e) => {
+    if (!state.trusted) return;
+    const dropped = await collectDroppedFiles(e.dataTransfer);
+    if (dropped.length) uploadFiles(dropped);
+  });
 }
     
     document.getElementById("btn-download-zip").addEventListener("click", () => {

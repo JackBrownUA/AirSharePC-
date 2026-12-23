@@ -136,8 +136,6 @@ class MainActivity : FragmentActivity() {
         val perms = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= 33) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
-            perms.add(Manifest.permission.READ_MEDIA_IMAGES)
-            perms.add(Manifest.permission.READ_MEDIA_VIDEO)
         } else {
             perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) { perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE) }

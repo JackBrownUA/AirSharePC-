@@ -975,9 +975,21 @@ class HttpServer(
             return
         }
         val storage = activeStorage()
-        val relDir = (query["dir"]?.firstOrNull() ?: "").replace("\u0000", "").trim('/')
-        if (AccessPolicy.isInternalPath(relDir)) { sendText(out, 403, "Forbidden", "Forbidden target directory"); return }
+        val rawRelDir = (query["dir"]?.firstOrNull() ?: "").replace("\u0000", "").replace("\\", "/").trim('/')
+        val relSegs = if (rawRelDir.isEmpty()) emptyList() else rawRelDir.split('/').filter { it.isNotEmpty() }
+        if (relSegs.any { it == "." || it == ".." || it.startsWith(".") } || AccessPolicy.isInternalPath(rawRelDir)) {
+            sendText(out, 403, "Forbidden", "Forbidden target directory")
+            return
+        }
+        val relDir = relSegs.joinToString("/")
         var targetDir = if (relDir.isEmpty()) storage else File(storage, relDir)
+        if (!SecurityManager.isWithinStorage(storage, targetDir)) {
+            sendText(out, 403, "Forbidden", "Forbidden target directory")
+            return
+        }
+        if (!targetDir.exists()) {
+            targetDir.mkdirs()
+        }
         if (!SecurityManager.isWithinStorage(storage, targetDir) || !targetDir.isDirectory) {
             sendText(out, 403, "Forbidden", "Forbidden target directory")
             return

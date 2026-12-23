@@ -12,7 +12,15 @@ import java.net.NetworkInterface
 import java.security.SecureRandom
 import java.util.Locale
 import com.airshare.airshare.server.FolderKey
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
 import java.security.MessageDigest
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 data class StorageStats(
     val usedGb: Double,
@@ -83,19 +91,90 @@ class SettingsStore(private val context: Context) {
     }
     }
     
+    private fun getOrCreatePinKey(): SecretKey? {
+        return try {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val alias = "airshare_pin_aes_v1"
+            (ks.getKey(alias, null) as? SecretKey) ?: KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_AES,
+                "AndroidKeyStore",
+            ).apply {
+                init(
+                    KeyGenParameterSpec.Builder(
+                        alias,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                    )
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build(),
+                )
+            }.generateKey()
+        } catch (e: Exception) {
+            AppLog.w("SettingsStore", "keystore unavailable", e)
+            null
+        }
+    }
+
+    private fun encryptPin(plain: String): String? {
+        val key = getOrCreatePinKey() ?: return null
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+            val ct = Base64.encodeToString(cipher.doFinal(plain.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+            "v1:$iv:$ct"
+        } catch (e: Exception) {
+            AppLog.w("SettingsStore", "encryptPin failed", e)
+            null
+        }
+    }
+
+    private fun decryptPin(blob: String): String? {
+        if (!blob.startsWith("v1:")) return null
+        val parts = blob.split(":")
+        if (parts.size != 3) return null
+        val key = getOrCreatePinKey() ?: return null
+        return try {
+            val iv = Base64.decode(parts[1], Base64.NO_WRAP)
+            val ct = Base64.decode(parts[2], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        } catch (e: Exception) {
+            AppLog.w("SettingsStore", "decryptPin failed", e)
+            null
+        }
+    }
+
+    private fun savePin(clean: String) {
+        val enc = encryptPin(clean)
+        if (enc != null) {
+            prefs.edit().putString("password_enc", enc).remove("password").apply()
+        } else {
+            prefs.edit().putString("password", clean).remove("password_enc").apply()
+        }
+    }
+
     var password: String
         get() {
-            val saved = prefs.getString("password", "") ?: ""
-            if (saved.isBlank() || isWeakPin(saved)) {
-                val fresh = generatePin()
-                prefs.edit().putString("password", fresh).apply()
-                return fresh
+            val enc = prefs.getString("password_enc", null)
+            if (!enc.isNullOrBlank()) {
+                val dec = decryptPin(enc)
+                if (!dec.isNullOrBlank() && !isWeakPin(dec)) return dec
             }
-            return saved
+            val legacy = prefs.getString("password", "") ?: ""
+            if (legacy.isNotBlank() && !isWeakPin(legacy)) {
+                savePin(legacy)
+                return legacy
+            }
+            val fresh = generatePin()
+            savePin(fresh)
+            return fresh
         }
         set(value) {
             val clean = if (isWeakPin(value)) generatePin() else value.trim()
-            prefs.edit().putString("password", clean).apply()
+            savePin(clean)
         }
 
     var port: Int
