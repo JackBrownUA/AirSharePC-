@@ -939,55 +939,80 @@ if (btnHide) {
     return out;
   }
 
+  const uploadQueue = [];
+  let uploadActive = false;
+  let uploadCancelled = false;
+  let uploadTotalPlanned = 0;
+  let uploadOk = 0;
+  let uploadFailed = 0;
+  let activeUploadXhr = null;
+
   async function uploadFiles(fileList) {
     if (!state.trusted || !fileList || !fileList.length) return;
-    const entries = Array.from(fileList).map((item) => (item && item.file ? item : { file: item, relSubDir: "" })).filter((e) => e && e.file);
+    const baseDir = state.relDir || "";
+    const entries = Array.from(fileList)
+      .map((item) => (item && item.file ? item : { file: item, relSubDir: "" }))
+      .filter((e) => e && e.file)
+      .map((e) => ({
+        file: e.file,
+        relSubDir: e.relSubDir || "",
+        destDir: e.relSubDir ? (baseDir ? baseDir + "/" + e.relSubDir : e.relSubDir) : baseDir,
+      }));
     if (!entries.length) return;
+
+    for (let i = 0; i < entries.length; i++) uploadQueue.push(entries[i]);
+    uploadTotalPlanned += entries.length;
+    if (uploadActive) return;
+
     const prog = document.getElementById("upload-progress");
     const statusTxt = document.getElementById("upload-status-text");
     const fill = document.getElementById("upload-fill");
     const cancelBtn = document.getElementById("btn-upload-cancel");
-    prog.style.display = "block";
-    let ok = 0;
-    let failed = 0;
-    let cancelled = false;
-    let activeXhr = null;
+    uploadActive = true;
+    uploadCancelled = false;
+    uploadOk = 0;
+    uploadFailed = 0;
+    if (prog) prog.style.display = "block";
 
     if (cancelBtn) {
       cancelBtn.textContent = t("cancel") || "Cancel";
       cancelBtn.disabled = false;
       cancelBtn.onclick = () => {
-        cancelled = true;
+        uploadCancelled = true;
+        uploadQueue.length = 0;
         cancelBtn.disabled = true;
-        if (activeXhr) {
-          try { activeXhr.abort(); } catch (_) {}
+        if (activeUploadXhr) {
+          try { activeUploadXhr.abort(); } catch (_) {}
         }
       };
     }
 
     try {
-      for (let i = 0; i < entries.length; i++) {
-        if (cancelled) break;
-        const f = entries[i].file;
-        const relSubDir = entries[i].relSubDir || "";
-        const destDir = relSubDir ? (state.relDir ? state.relDir + "/" + relSubDir : relSubDir) : state.relDir;
+      while (uploadQueue.length > 0 && !uploadCancelled) {
+        const entry = uploadQueue.shift();
+        const f = entry.file;
+        const relSubDir = entry.relSubDir;
+        const destDir = entry.destDir;
         const dispName = relSubDir ? (relSubDir + "/" + f.name) : f.name;
+        const idxDisplay = uploadOk + uploadFailed + 1;
+        const totalNow = Math.max(uploadTotalPlanned, idxDisplay + uploadQueue.length);
         try {
-          statusTxt.textContent = `${dispName} (${i + 1}/${entries.length})...`;
-          fill.style.width = "2%";
+          if (statusTxt) statusTxt.textContent = `${dispName} (${idxDisplay}/${totalNow})...`;
+          if (fill) fill.style.width = "2%";
           const sha = await sha256File(f, (pct) => {
             const p = Math.round(pct * 100);
-            fill.style.width = Math.max(2, Math.round(pct * 20)) + "%";
+            if (fill) fill.style.width = Math.max(2, Math.round(pct * 20)) + "%";
             const lbl = t("web_hashing", { pct: p });
             const hashText = lbl && lbl !== "web_hashing" ? lbl : `SHA-256 ${p}%`;
-            statusTxt.textContent = `${dispName} (${i + 1}/${entries.length}) • ${hashText}`;
-          }, () => cancelled);
+            const tNow = Math.max(uploadTotalPlanned, idxDisplay + uploadQueue.length);
+            if (statusTxt) statusTxt.textContent = `${dispName} (${idxDisplay}/${tNow}) • ${hashText}`;
+          }, () => uploadCancelled);
 
-          if (cancelled) break;
-          statusTxt.textContent = `${dispName} (${i + 1}/${entries.length})`;
+          if (uploadCancelled) break;
+          if (statusTxt) statusTxt.textContent = `${dispName} (${idxDisplay}/${Math.max(uploadTotalPlanned, idxDisplay + uploadQueue.length)})`;
           const verified = await new Promise((resolve, reject) => {
             const xhr = new XMLHttpRequest();
-            activeXhr = xhr;
+            activeUploadXhr = xhr;
             let lastTs = performance.now();
             let lastLoaded = 0;
             let lastUiTs = 0;
@@ -999,7 +1024,7 @@ if (btnHide) {
               if (ev.lengthComputable && ev.total > 0) {
                 const frac = ev.loaded / ev.total;
                 const pct = Math.round(frac * 100);
-                fill.style.width = (20 + Math.round(frac * 80)) + "%";
+                if (fill) fill.style.width = (20 + Math.round(frac * 80)) + "%";
                 const now = performance.now();
                 const dt = (now - lastTs) / 1000;
                 if (dt >= 0.15) {
@@ -1012,50 +1037,58 @@ if (btnHide) {
                   lastUiTs = now;
                   const spd = formatUploadSpeed(emaBps);
                   const eta = (emaBps > 0 && ev.loaded < ev.total) ? formatUploadEta((ev.total - ev.loaded) / emaBps) : "";
-                  let info = `${dispName} (${i + 1}/${entries.length}) • ${pct}%`;
+                  const tNow = Math.max(uploadTotalPlanned, idxDisplay + uploadQueue.length);
+                  let info = `${dispName} (${idxDisplay}/${tNow}) • ${pct}%`;
                   if (spd) info += ` • ${spd}`;
                   if (eta) info += ` • ~${eta}`;
-                  statusTxt.textContent = info;
+                  if (statusTxt) statusTxt.textContent = info;
                 }
               }
             };
             xhr.onload = () => {
-              activeXhr = null;
+              activeUploadXhr = null;
               if (xhr.status >= 200 && xhr.status < 300) {
                 resolve(xhr.getResponseHeader("X-Verified-SHA256") || "");
               } else {
                 reject(new Error(xhr.responseText || ("HTTP " + xhr.status)));
               }
             };
-            xhr.onerror = () => { activeXhr = null; reject(new Error("Upload failed")); };
-            xhr.onabort = () => { activeXhr = null; reject(new Error("__CANCELLED__")); };
+            xhr.onerror = () => { activeUploadXhr = null; reject(new Error("Upload failed")); };
+            xhr.onabort = () => { activeUploadXhr = null; reject(new Error("__CANCELLED__")); };
             xhr.send(f);
           });
 
           if (verified && sha && verified.toLowerCase() !== sha.toLowerCase()) {
             throw new Error("SHA-256 mismatch: " + f.name);
           }
-          ok++;
+          uploadOk++;
         } catch (err) {
-          if (cancelled || (err && err.message === "__CANCELLED__")) {
-            cancelled = true;
+          if (uploadCancelled || (err && err.message === "__CANCELLED__")) {
+            uploadCancelled = true;
+            uploadQueue.length = 0;
             break;
           }
-          failed++;
+          uploadFailed++;
           console.warn("upload failed", f && f.name, err);
           toast(`${f.name}: ${(err && err.message) || t("web_upload_err") || "Upload error"}`);
         }
       }
     } finally {
-      activeXhr = null;
+      activeUploadXhr = null;
+      uploadActive = false;
+      uploadTotalPlanned = 0;
       if (cancelBtn) {
         cancelBtn.onclick = null;
         cancelBtn.disabled = false;
       }
-      prog.style.display = "none";
-      fill.style.width = "0%";
+      if (prog) prog.style.display = "none";
+      if (fill) fill.style.width = "0%";
     }
 
+    const ok = uploadOk;
+    const failed = uploadFailed;
+    const cancelled = uploadCancelled;
+    uploadCancelled = false;
     if (cancelled) {
       toast(t("web_upload_cancelled") || "Upload cancelled");
     } else if (failed > 0) {
@@ -1515,7 +1548,7 @@ function openCtxMenu(ev, item, opts = {}) {
     addItem("👁 " + (t("web_ctx_open") || "Open"), () => {
       const k = item.kind || "other";
       if (k === "img" || k === "image" || k === "vid" || k === "video" || k === "aud" || k === "audio") openCinema(item);
-      else window.open("/file/" + encPath(item.rel_path), "_blank");
+      else window.open("/file/" + encPath(item.rel_path), "_blank", "noopener,noreferrer");
     });
     addItem("⬇ " + (t("web_ctx_download") || "Download"), () => {
       const a = document.createElement("a");
@@ -2063,11 +2096,13 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
 
 
   let _lastStatusPollAt = 0;
+  let _statusPollInFlight = false;
   async function pollServerStatus() {
-    if (document.hidden) return;
+    if (document.hidden || _statusPollInFlight) return;
     const now = Date.now();
     if (now - _lastStatusPollAt < 1000) return;
     _lastStatusPollAt = now;
+    _statusPollInFlight = true;
     try {
       const watchFilesDir = state.tab === "files" && !state.zipPath;
       const reqDir = watchFilesDir ? (state.relDir || "") : null;
@@ -2107,7 +2142,7 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
         const prevMtime = state.lastDirMtime;
         state.lastDirMtime = d.dir_mtime;
         const uploadPanel = document.getElementById("upload-progress");
-        const isUploading = !!(uploadPanel && uploadPanel.style.display !== "none" && uploadPanel.offsetParent !== null);
+        const isUploading = uploadActive || !!(uploadPanel && uploadPanel.style.display !== "none" && uploadPanel.offsetParent !== null);
         const modalOpen = !!document.querySelector(".modal-backdrop.open, .ql-modal.open");
         if (prevMtime !== null && prevMtime !== d.dir_mtime && state.selected.size === 0 && !isUploading && !modalOpen) {
           changed = true;
@@ -2117,7 +2152,9 @@ if (state.pendingDeleteBase) delBody.base = state.pendingDeleteBase;
         if (typeof applyRoleUi === "function") applyRoleUi();
         reloadCurrentTab();
       }
-    } catch (_) {}
+    } catch (_) {} finally {
+      _statusPollInFlight = false;
+    }
   }
   setInterval(pollServerStatus, 4000);
   document.addEventListener("visibilitychange", () => {

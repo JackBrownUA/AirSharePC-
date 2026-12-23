@@ -1095,6 +1095,11 @@ class HttpServer(
             return
         }
         val relDir = relSegs.joinToString("/")
+        val rootRelDir = if (relDir.isEmpty()) activePrefix(storage) else toRootRel(activePrefix(storage), relDir)
+        if (AccessPolicy.isInternalPath(rootRelDir) || (!store.showHidden && rootRelDir.isNotEmpty() && AccessPolicy.isHiddenPath(rootRelDir, store.hiddenItems.toSet()))) {
+            sendText(out, 403, "Forbidden", "Forbidden target directory")
+            return
+        }
         var targetDir = if (relDir.isEmpty()) storage else File(storage, relDir)
         if (!SecurityManager.isWithinStorage(storage, targetDir)) {
             sendText(out, 403, "Forbidden", "Forbidden target directory")
@@ -1421,10 +1426,10 @@ class HttpServer(
                     val buf = ByteArray(STREAM_BUF)
                     var written = 0L
                     zip.getInputStream(ze).use { zis ->
-                        while (written < maxZipEntryBytes) {
+                        while (written < knownSize) {
                             val r = zis.read(buf)
                             if (r <= 0) break
-                            val allowed = minOf(r.toLong(), maxZipEntryBytes - written).toInt()
+                            val allowed = minOf(r.toLong(), knownSize - written).toInt()
                             out.write(buf, 0, allowed)
                             written += allowed
                         }

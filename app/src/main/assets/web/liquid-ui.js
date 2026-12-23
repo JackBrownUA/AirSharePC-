@@ -131,7 +131,7 @@
         }
       }
     });
-    obs.observe(document.body, { childList: true });
+    obs.observe(document.body, { childList: true, subtree: true });
   }
 
   function initLiquidTabs() {

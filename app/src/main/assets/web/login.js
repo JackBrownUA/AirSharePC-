@@ -14,6 +14,8 @@
 
   let pollTimer = null;
   let activeCid = null;
+  let pollInFlight = false;
+  let authGen = 0;
 
  function initSky() {
     const canvas = document.getElementById("skyCanvas");
@@ -149,6 +151,8 @@
   }
 
   function stopPolling() {
+    authGen++;
+    pollInFlight = false;
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -157,6 +161,7 @@
 
   async function startAuth(mode) {
     stopPolling();
+    const myGen = authGen;
     const codeEl = document.getElementById("code-display");
     codeEl.style.display = "none";
     setStatus(mode === "biometric" ? t("web_bio_waiting") : "...", false);
@@ -167,7 +172,9 @@
         headers: { "Content-Type": "application/json", "X-AirShare-Req": "1" },
         body: JSON.stringify({ mode, action: "login" })
       });
+      if (myGen !== authGen) return;
       const data = await r.json().catch(() => null);
+      if (myGen !== authGen) return;
       if (!r.ok) {
         const msg = (r.status === 429 && data && data.retry_after)
           ? t("web_rate_limit", { sec: data.retry_after })
@@ -179,7 +186,8 @@
         setStatus("Error", true);
         return;
       }
-      activeCid = data.cid; 
+      activeCid = data.cid;
+      const myCid = activeCid;
       const effectiveMode = data.mode || mode;
       if (data.target) {
             codeEl.textContent = data.target;
@@ -193,10 +201,12 @@
     }
 
       pollTimer = setInterval(async () => {
-        if (!activeCid) return;
+        if (!activeCid || myGen !== authGen || pollInFlight) return;
+        pollInFlight = true;
         try {
-          const sr = await fetch("/auth/status?cid=" + encodeURIComponent(activeCid));
+          const sr = await fetch("/auth/status?cid=" + encodeURIComponent(myCid));
           const sd = await sr.json().catch(() => null);
+          if (myGen !== authGen || activeCid !== myCid) return;
           if (sr.status === 403) {
             stopPolling();
             codeEl.style.display = "none";
@@ -209,7 +219,7 @@
             const cr = await fetch("/auth/claim", {
               method: "POST",
               headers: { "Content-Type": "application/json", "X-AirShare-Req": "1" },
-              body: JSON.stringify({ cid: activeCid })
+              body: JSON.stringify({ cid: myCid })
             });
             if (cr.ok) {
               window.location.href = "/";
@@ -226,10 +236,12 @@
             codeEl.style.display = "none";
             setStatus(t("web_cancelled_retry"), false);
           }
-        } catch (_) {}
+        } catch (_) {} finally {
+          if (myGen === authGen) pollInFlight = false;
+        }
       }, 950);
     } catch (_) {
-      setStatus("Network error", true);
+      if (myGen === authGen) setStatus("Network error", true);
     }
   }
 

@@ -86,6 +86,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -100,6 +102,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.PI
@@ -156,6 +163,13 @@ fun AppleTactileButton(
     Box(
         modifier = modifier
             .onSizeChanged { btnSize = it }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                onClick {
+                    currentOnClick()
+                    true
+                }
+            }
             .graphicsLayer {
                 translationX = txSpring
                 translationY = tySpring
@@ -899,19 +913,28 @@ fun OriginalBottomNav(
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val displayActive = if (isDragging) hoveredIndex else selectedIndex.coerceIn(0, tabs.lastIndex)
-                tabs.forEachIndexed { idx, (icon, label, _) ->
+                val activeTabIdx = selectedIndex.coerceIn(0, tabs.lastIndex)
+                val displayActive = if (isDragging) hoveredIndex else activeTabIdx
+                tabs.forEachIndexed { idx, (icon, label, onSelectTab) ->
                     val active = idx == displayActive
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Tab
+                                selected = idx == activeTabIdx
+                                onClick(label = label) {
+                                    onSelectTab()
+                                    true
+                                }
+                            },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(
                             imageVector = icon,
-                            contentDescription = label,
+                            contentDescription = null,
                             tint = if (active) palette.blue else palette.subtext,
                             modifier = Modifier.size(if (active && isDragging) 20.dp else 18.dp),
                         )
@@ -980,6 +1003,9 @@ fun OriginalModalDialog(
     ) {
         Surface(
             modifier = Modifier
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(vertical = 12.dp)
                 .fillMaxWidth(if (compact) 0.84f else 0.90f)
                 .widthIn(max = if (compact) 330.dp else 400.dp),
             shape = RoundedCornerShape(24.dp),

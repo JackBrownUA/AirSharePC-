@@ -21,6 +21,7 @@ import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -318,7 +319,13 @@ startActivity(fallback)
     @Composable
     private fun AirShareRootScreen() {
         var lang by remember { mutableStateOf(store.language) }
-        var darkTheme by remember { mutableStateOf(resolveDarkTheme(store.themeMode)) }
+        var themeMode by remember { mutableStateOf(store.themeMode) }
+        val systemDark = isSystemInDarkTheme()
+        val darkTheme = when (themeMode) {
+            "light" -> false
+            "system" -> systemDark
+            else -> true
+        }
         DisposableEffect(darkTheme) {
             applyEdgeToEdge(darkTheme)
             onDispose {}
@@ -614,7 +621,7 @@ startActivity(fallback)
                                             .fillMaxHeight()
                                             .clip(RoundedCornerShape(12.dp))
                                             .clickable {
-                                                darkTheme = true
+                                                themeMode = "dark"
                                                 store.themeMode = "dark"
                                             },
                                         shape = RoundedCornerShape(12.dp),
@@ -630,7 +637,7 @@ startActivity(fallback)
                                             .fillMaxHeight()
                                             .clip(RoundedCornerShape(12.dp))
                                             .clickable {
-                                                darkTheme = false
+                                                themeMode = "light"
                                                 store.themeMode = "light"
                                             },
                                         shape = RoundedCornerShape(12.dp),

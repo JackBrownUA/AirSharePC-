@@ -473,7 +473,15 @@ object FileOps {
                     visited++
                     if (visited > 20_000) return
                     val entry = Entry(n, rel, f.length(), f.lastModified(), kind)
-                    if (heap.size < limit) heap.offer(entry) else if (limit > 0 && entry.mtime > heap.peek().mtime) { heap.poll(); heap.offer(entry) }
+                    if (heap.size < limit) {
+                        heap.offer(entry)
+                    } else if (limit > 0) {
+                        val minEntry = heap.peek()
+                        if (minEntry != null && entry.mtime > minEntry.mtime) {
+                            heap.poll()
+                            heap.offer(entry)
+                        }
+                    }
                 }
             }
         }
