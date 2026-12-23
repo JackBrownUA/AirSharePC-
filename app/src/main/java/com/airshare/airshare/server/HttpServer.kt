@@ -1,6 +1,7 @@
 package com.airshare.airshare.server
 
 import android.content.Context
+import android.content.res.Configuration
 import android.webkit.MimeTypeMap
 import com.airshare.airshare.AppI18n
 import com.airshare.airshare.AppState
@@ -1153,6 +1154,7 @@ class HttpServer(
                     val now = System.currentTimeMillis()
                     if (now - lastProg >= 150L || remaining == 0L) {
                         lastProg = now
+                        touchActivity()
                         AppState.updateTransferProgress(filename, received, length, "upload", transferId)
                     }
                 }
@@ -1298,10 +1300,11 @@ class HttpServer(
                     out.write(buf, 0, r); if (firstChunk) { out.flush(); firstChunk = false }
                     left -= r
                     done += r
-                    if (transferId != null) {
-                        val now = System.currentTimeMillis()
-                        if (now - lastProg >= 150L || left == 0L) {
-                            lastProg = now
+                    val now = System.currentTimeMillis()
+                    if (now - lastProg >= 150L || left == 0L) {
+                        lastProg = now
+                        touchActivity()
+                        if (transferId != null) {
                             AppState.updateTransferProgress(file.name, done, size, "download", transferId)
                         }
                     }
@@ -1590,6 +1593,7 @@ class HttpServer(
                                 val now = System.currentTimeMillis()
                                 if (now - lastProg >= 200L) {
                                     lastProg = now
+                                    touchActivity()
                                     AppState.updateTransferProgress(zipName, done, total, "download", transferId)
                                 }
                             }
@@ -1636,7 +1640,11 @@ class HttpServer(
         try {
             val raw = context.assets.open(assetPath).bufferedReader(Charsets.UTF_8).use { it.readText() }
             val i18nJson = AppI18n.rawJson(context, lang)
-            val theme = if (store.themeMode == "light") "light" else "dark"
+            val theme = when (store.themeMode) {
+                "light" -> "light"
+                "system" -> if ((context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
+                else -> "dark"
+            }
             val cspNonce = SecurityManager.randomHex(16)
             val rendered = raw
                 .replace("__INIT_LANG__", lang)

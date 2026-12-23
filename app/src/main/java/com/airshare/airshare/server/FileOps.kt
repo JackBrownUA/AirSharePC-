@@ -234,7 +234,10 @@ object FileOps {
                     if (copied) {
                         src.deleteRecursively()
                         true
-                    } else false
+                    } else {
+                        try { dest.deleteRecursively() } catch (_: Exception) {}
+                        false
+                    }
                 } catch (_: Exception) {
                     try { dest.deleteRecursively() } catch (_: Exception) {}
                     false

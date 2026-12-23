@@ -390,7 +390,11 @@ pruneThumbCacheIfNeeded(force = true)
                 val mmr = MediaMetadataRetriever()
                 try {
                     mmr.setDataSource(file.absolutePath)
-                    val frame = mmr.getFrameAtTime(-1)
+                    val frame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        mmr.getScaledFrameAtTime(-1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 320)
+                    } else {
+                        mmr.getFrameAtTime(-1)
+                    }
                     if (frame != null) {
                         val scale = (320f / maxOf(frame.width, frame.height).coerceAtLeast(1)).coerceAtMost(1f)
                         bmp = if (scale < 1f) {
