@@ -53,7 +53,9 @@ class HttpServer(
     private val activeTransfers = java.util.concurrent.atomic.AtomicInteger(0)
     private val ipConnections = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
     private val ipPreAuthConnections = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private data class SearchCacheEntry(val cachedAtMs: Long, val results: JSONArray)
     private val dirListCache = ConcurrentHashMap<String, DirListCacheEntry>()
+    private val searchCache = ConcurrentHashMap<String, SearchCacheEntry>()
     private val openSockets: MutableSet<Socket> = java.util.Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
 
     private class HeaderTooLarge : java.io.IOException()
@@ -79,6 +81,7 @@ class HttpServer(
 
     private fun invalidateDirListCache() {
         dirListCache.clear()
+        searchCache.clear()
     }
 
     private fun tryAcquireIpSlot(
@@ -501,7 +504,19 @@ class HttpServer(
                     val fl = AppI18n.tr(context, "web_folder", lang)
                     val showHid = session.trusted && store.showHidden
                     val storage = activeStorage()
-                val all = FileOps.searchStorage(storage, q, fl, store.hiddenItems.toSet(), showHid, rootPrefix = activePrefix(storage))
+                    val nowMs = System.currentTimeMillis()
+                    val searchKey = "${storage.absolutePath}|$showHid|$lang|${q.trim().lowercase(Locale.ROOT)}"
+                    val cachedSearch = searchCache[searchKey]
+                    val all = if (cachedSearch != null && (nowMs - cachedSearch.cachedAtMs) <= 25_000L) {
+                        cachedSearch.results
+                    } else {
+                        val scanned = FileOps.searchStorage(storage, q, fl, store.hiddenItems.toSet(), showHid, rootPrefix = activePrefix(storage))
+                        if (searchCache.size >= 16) {
+                            searchCache.entries.minByOrNull { it.value.cachedAtMs }?.key?.let { searchCache.remove(it) }
+                        }
+                        searchCache[searchKey] = SearchCacheEntry(nowMs, scanned)
+                        scanned
+                    }
                     val total = all.length()
                     val totalPages = if (total == 0) 1 else ((total + limit - 1) / limit)
                     val safePage = page.coerceAtMost(totalPages)
@@ -873,6 +888,7 @@ class HttpServer(
             }
             "mkdir" -> {
                 val dir = obj.optString("dir"); val name = obj.optString("name"); if (AccessPolicy.isInternalPath(dir) || AccessPolicy.isInternalPath(name)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.createFolder(active, dir, name)
+                if (ok) invalidateDirListCache()
                 sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
             }
             "delete" -> {

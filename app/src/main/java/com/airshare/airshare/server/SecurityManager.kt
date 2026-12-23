@@ -71,7 +71,11 @@ object SecurityManager {
     private val failures = HashMap<String, FailureState>()
     private val disconnectedIps = HashSet<String>()
     private val notifiedIps = HashSet<String>()
-    private val hashCache = ConcurrentHashMap<String, String>()
+    private val hashCache: MutableMap<String, String> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 512
+        }
+    )
     private val inFlightHashes = ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<String>>()
     private val globalPinFails = ArrayDeque<Long>()
     private var globalPinBlockedUntilMs = 0L
@@ -185,7 +189,6 @@ object SecurityManager {
                 }
             }
             val hex = md.digest().joinToString("") { "%02x".format(it) }
-            if (hashCache.size > 512) hashCache.clear()
             hashCache[key] = hex
             mine.complete(hex)
             hex
