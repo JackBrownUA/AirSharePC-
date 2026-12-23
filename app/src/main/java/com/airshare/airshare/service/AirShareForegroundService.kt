@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -40,10 +41,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class AirShareForegroundService : Service() {
 
+    private data class ServiceCmd(val action: String, val startId: Int)
+
     companion object {
         private const val TAG = "AirShareService"
         const val ACTION_START = "com.airshare.airshare.START"
         const val ACTION_STOP = "com.airshare.airshare.STOP"
+        private const val ACTION_TIMEOUT = "com.airshare.airshare.TIMEOUT"
 
         private const val CH_FG = "airshare_fg_channel"
         private const val CH_ALERTS = "airshare_alerts_channel"
@@ -67,13 +71,20 @@ class AirShareForegroundService : Service() {
 
         fun stop(context: Context) {
             val intent = Intent(context, AirShareForegroundService::class.java).setAction(ACTION_STOP)
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (e: Exception) {
+                AppLog.w(TAG, "stop service intent failed", e)
+            }
         }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val commandChannel = Channel<ServiceCmd>(Channel.UNLIMITED)
     private val lifecycleLock = Any()
     private val isStopping = AtomicBoolean(false)
+    @Volatile
+    private var latestStartId: Int = -1
 
     @Volatile
     private var httpServer: HttpServer? = null
@@ -97,25 +108,49 @@ class AirShareForegroundService : Service() {
         store = SettingsStore(applicationContext)
         mediaLibrary = MediaLibrary(applicationContext, store)
         ensureChannels()
+        serviceScope.launch(Dispatchers.IO) {
+            for (cmd in commandChannel) {
+                when (cmd.action) {
+                    ACTION_START -> startServer(cmd.startId)
+                    ACTION_STOP -> stopServerAndSelf(cmd.startId)
+                    ACTION_TIMEOUT -> {
+                        sendAlertNotification(
+                            NOTIF_TIMEOUT_ID,
+                            "AirShare PC",
+                            AppI18n.tr(this@AirShareForegroundService, "server_stopped_timeout", store.language),
+                        )
+                        stopServerAndSelf(-1)
+                    }
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) {
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         when (intent.action) {
             ACTION_STOP -> {
-                stopServerAndSelf()
+                latestStartId = startId
+                commandChannel.trySend(ServiceCmd(ACTION_STOP, startId))
                 return START_NOT_STICKY
             }
             ACTION_START -> {
-                promoteToForeground()
-                startServer()
+                latestStartId = startId
+                try {
+                    promoteToForeground()
+                } catch (e: Exception) {
+                    AppLog.w(TAG, "promoteToForeground failed", e)
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                commandChannel.trySend(ServiceCmd(ACTION_START, startId))
                 return START_NOT_STICKY
             }
             else -> {
-                stopSelf()
+                stopSelf(startId)
                 return START_NOT_STICKY
             }
         }
@@ -142,13 +177,13 @@ class AirShareForegroundService : Service() {
         )
     }
 
-    private fun startServer() {
+    private fun startServer(startId: Int) {
         synchronized(lifecycleLock) {
             isStopping.set(false)
             val ip = store.getWifiIp()
             if (ip == null) {
                 AppState.showToast(AppI18n.tr(this, "no_wifi_title", store.language), "error")
-                stopServerAndSelf()
+                stopServerAndSelf(startId)
                 return
             }
             val port = store.port
@@ -166,7 +201,7 @@ class AirShareForegroundService : Service() {
             val ok = srv.start(ip, port)
             if (!ok) {
                 AppState.showToast(AppI18n.tr(this, "server_start_failed", store.language, "port" to port), "error")
-                stopServerAndSelf()
+                stopServerAndSelf(startId)
                 return
             }
 
@@ -198,7 +233,7 @@ class AirShareForegroundService : Service() {
             val ok = srv.start(newIp, port)
             if (!ok) {
                 AppState.showToast(AppI18n.tr(this, "server_start_failed", store.language, "port" to port), "error")
-                stopServerAndSelf()
+                stopServerAndSelf(-1)
                 return
             }
 
@@ -288,7 +323,7 @@ class AirShareForegroundService : Service() {
                     missingWifiTicks++
                     if (missingWifiTicks >= MAX_MISSING_WIFI_TICKS) {
                         AppState.showToast(AppI18n.tr(this@AirShareForegroundService, "no_wifi", store.language), "error")
-                        stopServerAndSelf()
+                        stopServerAndSelf(-1)
                         break
                     }
                 } else {
@@ -301,7 +336,7 @@ class AirShareForegroundService : Service() {
                 val autoOffMinutes = store.autoOffMinutes
                 val srv = httpServer
                 if (autoOffMinutes > 0 && srv != null && srv.getIdleSeconds() >= autoOffMinutes * 60L) {
-                    stopServerAndSelf()
+                    stopServerAndSelf(-1)
                     break
                 }
             }
@@ -470,7 +505,8 @@ class AirShareForegroundService : Service() {
         }
     }
 
-    private fun stopServerAndSelf() {
+    private fun stopServerAndSelf(startId: Int) {
+        if (startId != -1 && startId != latestStartId) return
         if (!isStopping.compareAndSet(false, true)) return
         cleanupServerResources()
         try {
@@ -478,7 +514,11 @@ class AirShareForegroundService : Service() {
         } catch (e: Exception) {
             AppLog.w(TAG, "stopForeground failed", e)
         }
-        stopSelf()
+        if (startId == -1) {
+            stopSelf()
+        } else {
+            stopSelf(startId)
+        }
     }
 
     private fun cleanupServerResources() {
@@ -497,16 +537,15 @@ class AirShareForegroundService : Service() {
     }
 
     override fun onTimeout(startId: Int) {
-        sendAlertNotification(NOTIF_TIMEOUT_ID, "AirShare PC", AppI18n.tr(this, "server_stopped_timeout", store.language))
-        stopServerAndSelf()
+        commandChannel.trySend(ServiceCmd(ACTION_TIMEOUT, -1))
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        sendAlertNotification(NOTIF_TIMEOUT_ID, "AirShare PC", AppI18n.tr(this, "server_stopped_timeout", store.language))
-        stopServerAndSelf()
+        commandChannel.trySend(ServiceCmd(ACTION_TIMEOUT, -1))
     }
 
     override fun onDestroy() {
+        commandChannel.close()
         if (isStopping.compareAndSet(false, true)) {
             cleanupServerResources()
         }

@@ -190,5 +190,7 @@
   "web_ql_too_large": "File is larger than 512 KB — download to view full contents.",
   "web_ql_error": "Unable to preview file.",
   "help_hotspot_tip": "Security tip: on public or shared Wi-Fi (hotel, cafe, ship), the most secure connection is to enable your phone's Wi-Fi Hotspot and connect your PC directly to it. Your traffic stays encrypted via WPA2/WPA3 with no outsiders on the network.",
-  "web_upload_cancelled": "Upload cancelled"
+  "web_upload_cancelled": "Upload cancelled",
+  "all_files_disc_title": "All Files Access",
+  "all_files_disc_body": "AirShare PC works as a local Wi-Fi file manager. To browse, upload, rename, move, copy, delete to trash, and create ZIP archives across your phone's Downloads, Documents, Camera, and storage folders from a PC browser, please grant All Files Access. Everything stays 100% offline on your local network — no cloud, no ads, and no data collection."
 }

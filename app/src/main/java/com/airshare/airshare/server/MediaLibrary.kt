@@ -357,7 +357,7 @@ pruneThumbCacheIfNeeded(force = true)
     }
 
       fun getOrCreateThumbnailResult(file: File, mediaId: Long = 0L): ThumbResult {
-        if (!file.isFile) return ThumbResult.NotFound
+        if (!file.isFile || file.length() <= 0L) return ThumbResult.NotFound
         val ext = file.extension.lowercase(Locale.ROOT).let { if (it.isEmpty()) "" else ".$it" }
         if (ext !in SecurityManager.IMAGE_EXTS && ext !in SecurityManager.VIDEO_EXTS) return ThumbResult.NotFound
         val canonical = try { file.canonicalPath } catch (_: Exception) { return ThumbResult.NotFound }
@@ -366,7 +366,7 @@ pruneThumbCacheIfNeeded(force = true)
         val cacheFile = File(thumbDir, "$key.webp")
         if (cacheFile.isFile) {
             val cached = try { cacheFile.readBytes() } catch (_: Exception) { null }
-            if (cached != null) return ThumbResult.Ok(cached)
+            if (cached != null && cached.isNotEmpty()) return ThumbResult.Ok(cached)
         }
 
         var bmp: Bitmap? = null
@@ -412,8 +412,9 @@ pruneThumbCacheIfNeeded(force = true)
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, opts)
                 var sample = 1
-             val w = opts.outWidth; val h = opts.outHeight
-                while (maxOf(w, h) / sample > 640) sample *= 2
+                val w = opts.outWidth; val h = opts.outHeight
+                if (w <= 0 || h <= 0) return ThumbResult.NotFound
+                while (maxOf(w, h) / sample > 640 && sample < 1024) sample *= 2
                 val opts2 = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565 }
                 bmp = BitmapFactory.decodeFile(file.absolutePath, opts2)?.let { applyExif(it, file) }
             }

@@ -190,5 +190,7 @@
   "web_ql_too_large": "Datei ist größer als 512 KB — zum vollständigen Anzeigen herunterladen.",
   "web_ql_error": "Vorschau nicht verfügbar.",
   "help_hotspot_tip": "Sicherheitstipp: In öffentlichen oder geteilten WLAN-Netzen (Hotel, Café, Schiff) ist der sicherste Weg, den WLAN-Hotspot am Telefon zu aktivieren und den PC direkt damit zu verbinden. So bleibt der Datenverkehr per WPA2/WPA3 verschlüsselt und es gibt keine Fremden im Netz.",
-  "web_upload_cancelled": "Upload abgebrochen"
+  "web_upload_cancelled": "Upload abgebrochen",
+  "all_files_disc_title": "Zugriff auf alle Dateien",
+  "all_files_disc_body": "AirShare PC arbeitet als lokaler WLAN-Dateimanager. Um Dateien in Downloads, Dokumente, Kamera und im Telefonspeicher über den PC-Browser anzusehen, hochzuladen, umzubenennen, zu verschieben, zu kopieren, in den Papierkorb zu legen und als ZIP zu packen, erlaube bitte den Zugriff auf alle Dateien. Alles bleibt 100 % offline in deinem lokalen Netzwerk — ohne Cloud, Werbung oder Datenerfassung."
 }

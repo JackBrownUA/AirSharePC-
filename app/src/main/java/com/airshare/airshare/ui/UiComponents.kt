@@ -984,6 +984,7 @@ fun OriginalModalDialog(
                 .widthIn(max = if (compact) 330.dp else 400.dp),
             shape = RoundedCornerShape(24.dp),
             color = palette.modalBg,
+            contentColor = palette.text,
             border = BorderStroke(
                 1.dp,
                 Brush.verticalGradient(listOf(palette.highlightBorder, palette.cardBorder)),
@@ -1068,8 +1069,8 @@ fun AuthChallengeModal(
 
         if (!isAccessChange && !challenge.knownTrusted) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-               Surface(onClick = { trustedChoice = true }, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp), color = if (trustedChoice) palette.green.copy(alpha = 0.22f) else palette.drawerCard, border = BorderStroke(1.2.dp, if (trustedChoice) palette.green else palette.cardBorder)) { Box(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) { Text(tr("auth_trust_full", emptyArray()), fontSize = 11.5.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
-               Surface(onClick = { trustedChoice = false }, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp), color = if (!trustedChoice) palette.blue.copy(alpha = 0.22f) else palette.drawerCard, border = BorderStroke(1.2.dp, if (!trustedChoice) palette.blue else palette.cardBorder)) { Box(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) { Text(tr("auth_trust_guest", emptyArray()), fontSize = 11.5.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
+               Surface(onClick = { trustedChoice = true }, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp), color = if (trustedChoice) palette.green.copy(alpha = 0.22f) else palette.drawerCard, border = BorderStroke(1.2.dp, if (trustedChoice) palette.green else palette.cardBorder)) { Box(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) { Text(tr("auth_trust_full", emptyArray()), color = palette.text, fontSize = 11.5.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
+               Surface(onClick = { trustedChoice = false }, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp), color = if (!trustedChoice) palette.blue.copy(alpha = 0.22f) else palette.drawerCard, border = BorderStroke(1.2.dp, if (!trustedChoice) palette.blue else palette.cardBorder)) { Box(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) { Text(tr("auth_trust_guest", emptyArray()), color = palette.text, fontSize = 11.5.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
             }
         }
 

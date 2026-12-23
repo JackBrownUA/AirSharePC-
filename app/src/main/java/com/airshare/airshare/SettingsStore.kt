@@ -51,7 +51,7 @@ class SettingsStore(private val context: Context) {
         val DEFAULT_HIDDEN_ITEMS = listOf("Android")
         private val WEAK_SEQ = "01234567890123456789 98765432109876543210"
         private val PRIMARY_PREFIXES = listOf("wlan", "swlan", "wifi", "eth", "en", "wl")
-        private val SECONDARY_PREFIXES = listOf("ap", "softap", "rndis", "p2p")
+        private val SECONDARY_PREFIXES = listOf("ap", "softap", "rndis", "usb", "p2p")
         private val rng = SecureRandom()
         fun isPrivateLanIp(ip: String?): Boolean {
             if (ip.isNullOrBlank()) return false
@@ -206,6 +206,8 @@ class SettingsStore(private val context: Context) {
                 savePin(clean)
             }
         }
+
+    fun peekCachedPin(): String? = cachedPin?.pin?.takeIf { it.isNotEmpty() }
 
     var port: Int
         get() = prefs.getInt("port", 8080).coerceIn(1024, 65535)

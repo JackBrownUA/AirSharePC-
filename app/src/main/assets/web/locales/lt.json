@@ -190,5 +190,7 @@
   "web_ql_too_large": "Failas didesnis nei 512 KB — atsisiųskite, kad peržiūrėtumėte visą.",
   "web_ql_error": "Nepavyko peržiūrėti failo.",
   "help_hotspot_tip": "Saugumo patarimas: viešame ar bendrame Wi-Fi tinkle (viešbutyje, kavinėje, laive) saugiausias ryšys yra įjungti telefono Wi-Fi prieigos tašką (Hotspot) ir prijungti kompiuterį tiesiogiai prie jo. Taip srautas šifruojamas per WPA2/WPA3, o tinkle nėra pašalinių.",
-  "web_upload_cancelled": "Įkėlimas atšauktas"
+  "web_upload_cancelled": "Įkėlimas atšauktas",
+  "all_files_disc_title": "Prieiga prie visų failų",
+  "all_files_disc_body": "AirShare PC veikia kaip vietinis Wi-Fi failų tvarkyklės įrankis. Kad galėtumėte kompiuterio naršyklėje peržiūrėti, įkelti, pervadinti, perkelti, kopijuoti, perkelti į šiukšliadėžę ir kurti ZIP archyvus iš telefono aplankų Atsisiuntimai, Dokumentai, Kamera ir visos saugyklos, suteikite prieigą prie visų failų. Viskas veikia 100 % neprisijungus vietiniame tinkle — be debesijos, reklamų ir duomenų rinkimo."
 }

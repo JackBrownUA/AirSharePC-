@@ -6,10 +6,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -63,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import com.airshare.airshare.server.AuthChallenge
 import com.airshare.airshare.server.SecurityManager
 import com.airshare.airshare.service.AirShareForegroundService
@@ -109,12 +113,27 @@ class MainActivity : FragmentActivity() {
     
     private val permLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { }
+    ) { resumeTick.intValue++ }
+
+    private fun resolveDarkTheme(mode: String): Boolean = when (mode) {
+        "light" -> false
+        "system" -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        else -> true
+    }
+
+    private fun applyEdgeToEdge(isDark: Boolean) {
+        val style = if (isDark) {
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         store = SettingsStore(this)
+        applyEdgeToEdge(resolveDarkTheme(store.themeMode))
         AppState.setActiveFolder(store.activeFolderKey)
         requestRuntimePermissions()
 
@@ -177,19 +196,24 @@ startActivity(fallback)
                     data = Uri.parse("package:$packageName")
                 }
                 startActivity(intent)
+                return
             } catch (_: Exception) {
-                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    return
+                } catch (e: Exception) {
+                    AppLog.w("MainActivity", "openAllFilesAccessSettings failed", e)
+                }
             }
-        } else {
-            try {
-                startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.parse("package:$packageName")
-                    }
-                )
-            } catch (e: Exception) {
-                AppLog.w("MainActivity", "openAppDetailsSettings failed", e)
-            }
+        }
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            )
+        } catch (e: Exception) {
+            AppLog.w("MainActivity", "openAppDetailsSettings failed", e)
         }
     }
 
@@ -229,6 +253,13 @@ startActivity(fallback)
                         approve = false,
                         cancelled = true,
                     )
+                    if (challenge.action == "role_select") {
+                        SecurityManager.removeSessionsForIp(challenge.ip)
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            com.airshare.airshare.server.HttpServer.closeSocketsForIp(challenge.ip)
+                        }
+                        AppState.bumpDevices()
+                    }
                     AppState.setPendingChallenge(null)
                 }
 
@@ -245,7 +276,25 @@ startActivity(fallback)
             )
             .build()
 
-        prompt.authenticate(info)
+        try {
+            prompt.authenticate(info)
+        } catch (e: Exception) {
+            AppLog.w("MainActivity", "BiometricPrompt authenticate failed", e)
+            SecurityManager.resolveChallenge(
+                cid = challenge.id,
+                approve = false,
+                cancelled = true,
+            )
+            if (challenge.action == "role_select") {
+                SecurityManager.removeSessionsForIp(challenge.ip)
+                lifecycleScope.launch(Dispatchers.IO) {
+                    com.airshare.airshare.server.HttpServer.closeSocketsForIp(challenge.ip)
+                }
+                AppState.bumpDevices()
+            }
+            AppState.setPendingChallenge(null)
+            AppState.showToast(AppI18n.tr(this, "bio_unavailable", lang))
+        }
     }
 
     private fun copyToClipboard(label: String, text: String, toastMsg: String, sensitive: Boolean = false) {
@@ -269,8 +318,17 @@ startActivity(fallback)
     @Composable
     private fun AirShareRootScreen() {
         var lang by remember { mutableStateOf(store.language) }
-        var darkTheme by remember { mutableStateOf(store.themeMode != "light") }
-        var currentPin by remember { mutableStateOf(store.password) }
+        var darkTheme by remember { mutableStateOf(resolveDarkTheme(store.themeMode)) }
+        DisposableEffect(darkTheme) {
+            applyEdgeToEdge(darkTheme)
+            onDispose {}
+        }
+        var currentPin by remember { mutableStateOf(store.peekCachedPin() ?: "") }
+        LaunchedEffect(Unit) {
+            if (currentPin.isEmpty()) {
+                currentPin = withContext(Dispatchers.IO) { store.password }
+            }
+        }
         var currentPort by remember { mutableIntStateOf(store.port) }
         var autoOffMin by remember { mutableIntStateOf(store.autoOffMinutes) }
         var wifiIp by remember { mutableStateOf<String?>(null) }
@@ -284,6 +342,7 @@ startActivity(fallback)
         var showPortModal by remember { mutableStateOf(false) }
         var showHelpModal by remember { mutableStateOf(false) }
         var showAllStorageWarn by remember { mutableStateOf(false) }
+        var showAllFilesDisclosure by remember { mutableStateOf(false) }
         var showWifiModal by remember { mutableStateOf(false) }
         var showSplash by remember { mutableStateOf(true) }
 
@@ -346,6 +405,26 @@ startActivity(fallback)
             hasFullPerm = store.hasFullStoragePermission()
             hasNotifPerm = hasNotificationPermission()
             wifiIp = withContext(Dispatchers.IO) { store.getWifiIp() }
+        }
+
+        fun handleConnectToggle() {
+            val fullOk = store.hasFullStoragePermission()
+            hasFullPerm = fullOk
+            if (!serverRunning && !fullOk) {
+                showAllFilesDisclosure = true
+                return
+            }
+            scope.launch {
+                val ipNow = withContext(Dispatchers.IO) { store.getWifiIp() }
+                wifiIp = ipNow
+                if (!serverRunning && ipNow == null) {
+                    showWifiModal = true
+                } else if (serverRunning) {
+                    AirShareForegroundService.stop(this@MainActivity)
+                } else {
+                    AirShareForegroundService.start(this@MainActivity)
+                }
+            }
         }
         
         AirShareTheme(darkTheme = darkTheme) {
@@ -451,15 +530,7 @@ startActivity(fallback)
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(15.dp))
-                                    .clickable {
-                                        scope.launch {
-                                            val ipNow = withContext(Dispatchers.IO) { store.getWifiIp() }
-                                            wifiIp = ipNow
-                                            if (!serverRunning && ipNow == null) showWifiModal = true
-                                            else if (serverRunning) AirShareForegroundService.stop(this@MainActivity)
-                                            else AirShareForegroundService.start(this@MainActivity)
-                                        }
-                                    },
+                                    .clickable { handleConnectToggle() },
                                 shape = RoundedCornerShape(15.dp),
                                 color = palette.drawerCard,
                                 border = BorderStroke(
@@ -625,7 +696,7 @@ startActivity(fallback)
                                 border = BorderStroke(1.dp, palette.amber.copy(alpha = 0.45f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { openAllFilesPermissionSettings() },
+                                    .clickable { showAllFilesDisclosure = true },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -668,19 +739,7 @@ startActivity(fallback)
                             buttonLabel = if (serverRunning) t("disconnect") else t("connect"),
                             addressText = if (serverRunning && serverUrl.isNotBlank()) serverUrl else t("tap_to_start_port", "port" to currentPort),
                             httpWarnText = t("http_warn"),
-                            onToggleServer = {
-                                scope.launch {
-                                    val ipNow = withContext(Dispatchers.IO) { store.getWifiIp() }
-                                    wifiIp = ipNow
-                                    if (!serverRunning && ipNow == null) {
-                                        showWifiModal = true
-                                    } else if (serverRunning) {
-                                        AirShareForegroundService.stop(this@MainActivity)
-                                    } else {
-                                        AirShareForegroundService.start(this@MainActivity)
-                                    }
-                                }
-                            },
+                            onToggleServer = { handleConnectToggle() },
                             onCopyAddress = {
                                 if (serverRunning && serverUrl.isNotBlank()) {
                                     copyToClipboard("AirShare URL", serverUrl, t("copied_clipboard"))
@@ -758,7 +817,9 @@ startActivity(fallback)
                         SecurityManager.resolveChallenge(cid = ch.id, approve = false)
                         if (ch.action == "role_select") {
                             SecurityManager.removeSessionsForIp(ch.ip)
-                            com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
+                            scope.launch(Dispatchers.IO) {
+                                com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
+                            }
                             AppState.bumpDevices()
                         } else {
                             SecurityManager.registerChallengeRejection(ch.ip, ch.deviceId)
@@ -769,7 +830,9 @@ startActivity(fallback)
                         SecurityManager.resolveChallenge(cid = ch.id, approve = false, cancelled = true)
                         if (ch.action == "role_select") {
                             SecurityManager.removeSessionsForIp(ch.ip)
-                            com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
+                            scope.launch(Dispatchers.IO) {
+                                com.airshare.airshare.server.HttpServer.closeSocketsForIp(ch.ip)
+                            }
                             AppState.bumpDevices()
                         } else {
                             SecurityManager.registerChallengeRejection(ch.ip, ch.deviceId)
@@ -880,7 +943,9 @@ startActivity(fallback)
                                                 SecurityManager.setIpDisconnected(cleanIp, !isDisc)
                                                 if (!isDisc) {
                                                     store.revokeDevices(deviceIds)
-                                                    com.airshare.airshare.server.HttpServer.closeSocketsForIp(cleanIp)
+                                                    scope.launch(Dispatchers.IO) {
+                                                        com.airshare.airshare.server.HttpServer.closeSocketsForIp(cleanIp)
+                                                    }
                                                 }                
                                                 AppState.bumpDevices()
                                             },
@@ -987,7 +1052,14 @@ startActivity(fallback)
 
             if (showSecurityModal) {
                 var pinInput by remember { mutableStateOf(currentPin) }
+                var pinEdited by remember { mutableStateOf(false) }
+                var savingPin by remember { mutableStateOf(false) }
                 var pinError by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(currentPin) {
+                    if (!pinEdited && pinInput.isEmpty() && currentPin.isNotEmpty()) {
+                        pinInput = currentPin
+                    }
+                }
                 OriginalModalDialog(
                     palette = palette,
                     title = t("pin_title"),
@@ -997,16 +1069,25 @@ startActivity(fallback)
                         TextButton(onClick = { showSecurityModal = false }) { Text(t("cancel"), color = palette.subtext) }
                         AppleTactileButton(
                             onClick = {
-                                if (SettingsStore.isWeakPin(pinInput.trim())) {
+                                val candidate = pinInput.trim()
+                                if (SettingsStore.isWeakPin(candidate)) {
                                     pinError = t("pin_weak_error")
-                                } else {
-                                    store.password = pinInput.trim()
-                                    currentPin = store.password
-                                    SecurityManager.removeAllSessions()
-                                    com.airshare.airshare.server.HttpServer.closeAllSockets()
-                                    AppState.bumpDevices()
-                                    showSecurityModal = false
-                                    AppState.showToast(t("pin_changed_all_disconnected"))
+                                } else if (!savingPin) {
+                                    savingPin = true
+                                    scope.launch {
+                                        val savedPin = withContext(Dispatchers.IO) {
+                                            store.password = candidate
+                                            val actual = store.password
+                                            SecurityManager.removeAllSessions()
+                                            com.airshare.airshare.server.HttpServer.closeAllSockets()
+                                            actual
+                                        }
+                                        currentPin = savedPin
+                                        savingPin = false
+                                        AppState.bumpDevices()
+                                        showSecurityModal = false
+                                        AppState.showToast(t("pin_changed_all_disconnected"))
+                                    }
                                 }
                             },
                             containerColor = palette.green,
@@ -1024,7 +1105,7 @@ startActivity(fallback)
                     Text(t("pin_subtitle"), fontSize = 12.5.sp, color = palette.subtext)
                     OutlinedTextField(
                         value = pinInput,
-                        onValueChange = { pinInput = it.filter { c -> c in '0'..'9' }.take(12); pinError = null },
+                        onValueChange = { pinInput = it.filter { c -> c in '0'..'9' }.take(12); pinEdited = true; pinError = null },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text(t("pin_new")) },
@@ -1033,6 +1114,7 @@ startActivity(fallback)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
                         pinInput = SettingsStore.generatePin()
+                        pinEdited = true
                         pinError = null
                     }) {
                         Text(t("pin_regenerate"), color = palette.blue)
@@ -1153,6 +1235,36 @@ startActivity(fallback)
                     },
                 ) {
                     Text(t("all_storage_warn_body"), fontSize = 12.5.sp, color = palette.subtext)
+                }
+            }
+
+            if (showAllFilesDisclosure) {
+                OriginalModalDialog(
+                    palette = palette,
+                    title = t("all_files_disc_title"),
+                    onDismiss = { showAllFilesDisclosure = false },
+                    buttons = {
+                        TextButton(onClick = { showAllFilesDisclosure = false }) { Text(t("cancel"), color = palette.subtext) }
+                        AppleTactileButton(
+                            onClick = {
+                                showAllFilesDisclosure = false
+                                openAllFilesPermissionSettings()
+                            },
+                            containerColor = palette.green,
+                            contentColor = Color.White,
+                            modifier = Modifier.height(40.dp),
+                        ) {
+                            Text(
+                                text = t("perm_grant"),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            )
+                        }
+                    },
+                ) {
+                    Text(t("all_files_disc_body"), fontSize = 12.5.sp, color = palette.subtext)
                 }
             }
 

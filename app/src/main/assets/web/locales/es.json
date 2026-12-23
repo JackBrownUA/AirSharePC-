@@ -190,5 +190,7 @@
   "web_ql_too_large": "El archivo supera los 512 KB — descárgalo para verlo completo.",
   "web_ql_error": "No se pudo previsualizar el archivo.",
   "help_hotspot_tip": "Consejo de seguridad: en redes Wi-Fi públicas o compartidas (hotel, cafetería, barco), la conexión más segura es activar el Punto de acceso (Hotspot) del teléfono y conectar el PC directamente. Así el tráfico queda cifrado con WPA2/WPA3 y no hay terceros en la red.",
-  "web_upload_cancelled": "Subida cancelada"
+  "web_upload_cancelled": "Subida cancelada",
+  "all_files_disc_title": "Acceso a todos los archivos",
+  "all_files_disc_body": "AirShare PC funciona como un administrador de archivos Wi-Fi local. Para explorar, subir, renombrar, mover, copiar, enviar a la papelera y crear archivos ZIP desde las carpetas Descargas, Documentos, Cámara y almacenamiento del teléfono en el navegador del PC, concede acceso a todos los archivos. Todo permanece 100 % sin conexión en tu red local: sin nube, sin anuncios y sin recopilación de datos."
 }

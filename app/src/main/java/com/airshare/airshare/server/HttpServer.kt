@@ -118,12 +118,15 @@ class HttpServer(
         private const val ITEMS_PER_PAGE = 300
         private val liveSocketsByIp = ConcurrentHashMap<String, MutableSet<Socket>>()
         fun registerSocket(ip: String, sock: Socket) {
-            liveSocketsByIp.computeIfAbsent(ip) { java.util.Collections.newSetFromMap(ConcurrentHashMap()) }.add(sock)
+            liveSocketsByIp.compute(ip) { _, cur ->
+                (cur ?: java.util.Collections.newSetFromMap(ConcurrentHashMap())).apply { add(sock) }
+            }
         }
         fun unregisterSocket(ip: String, sock: Socket) {
-            val set = liveSocketsByIp[ip] ?: return
-            set.remove(sock)
-            if (set.isEmpty()) liveSocketsByIp.remove(ip, set)
+            liveSocketsByIp.computeIfPresent(ip) { _, cur ->
+                cur.remove(sock)
+                if (cur.isEmpty()) null else cur
+            }
         }
         fun closeSocketsForIp(ip: String) {
             val set = liveSocketsByIp.remove(ip) ?: return

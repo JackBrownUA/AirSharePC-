@@ -1,4 +1,4 @@
-AirShare PC turns your phone into a private file server on your local Wi-Fi. Open the address shown in the app in any PC browser, sign in, and manage the files on your phone from your computer. Nothing goes through the internet and no account is needed.
+AirShare PC is a remote Wi-Fi file manager that turns your phone into a private file server on your local network. Open the address shown in the app in any PC browser, sign in, and browse, organize, and transfer files on your phone from your computer. Nothing goes through the internet and no account is needed.
 
 What you can do from the browser:
 • Browse folders and download files, including large videos with seeking
