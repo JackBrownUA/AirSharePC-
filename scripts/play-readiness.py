@@ -90,7 +90,7 @@ if sz != (1024, 500):
 shots = glob.glob(os.path.join(play, "assets", "screenshots", "phone", "*.png")) + glob.glob(os.path.join(play, "assets", "screenshots", "phone", "*.jpg"))
 if len(shots) < 2:
     add("BLOCKER", "play:screenshots", f"need at least 2 phone screenshots (found {len(shots)})")
-for rel in ("data-safety.md", "content-rating.md", "app-access.md", "declarations/all-files-access.md", "declarations/foreground-service.md", "declarations/photo-video-permissions.md"):
+for rel in ("data-safety.md", "content-rating.md", "app-access.md", "declarations/all-files-access.md", "declarations/foreground-service.md"):
     t = need(rel, hint="(Play Console answers)")
     if t and "TODO" in t:
         add("BLOCKER", "play:" + rel, "contains TODO")

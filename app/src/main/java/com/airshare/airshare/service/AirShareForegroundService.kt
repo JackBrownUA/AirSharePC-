@@ -75,6 +75,7 @@ class AirShareForegroundService : Service() {
     private val lifecycleLock = Any()
     private val isStopping = AtomicBoolean(false)
 
+    @Volatile
     private var httpServer: HttpServer? = null
     private var autoOffJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -185,6 +186,7 @@ class AirShareForegroundService : Service() {
 
     private fun rebindServer(newIp: String) {
         synchronized(lifecycleLock) {
+            if (isStopping.get()) return
             httpServer?.stop()
             httpServer = null
 

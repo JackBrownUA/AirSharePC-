@@ -24,7 +24,7 @@ When you open the local web interface in a browser on your network, AirShare PC 
 No tracking, advertising, or third-party cookies are used.
 
 ## Children's Privacy
-AirShare PC is a general-purpose local file-transfer utility and is not directed to children under 13 (or the applicable age of digital consent in your jurisdiction). The app does not knowingly collect any personal information from children.
+AirShare PC is a general-purpose local file-transfer utility intended for adults (18+) and is not directed to children. The app does not knowingly collect any personal information from children.
 
 ## Local Network Security Notice
 Connections inside your local Wi-Fi or hotspot use plain HTTP without TLS encryption. Use AirShare PC only on trusted private networks such as home Wi-Fi or your personal mobile hotspot.

@@ -15,7 +15,7 @@
 - [ ] Advertising ID declaration: app does not use it
 - [ ] All files access declaration submitted and approved (play/declarations/all-files-access.md)
 - [ ] Foreground service (dataSync) declaration submitted with demo video (play/declarations/foreground-service.md)
-- [ ] Photo and video permissions declaration submitted, or removed after testing
+- [x] Photo and video permissions removed from AndroidManifest.xml (declaration not required)
 
 ## Store listing
 - [ ] Title, short description, full description entered for en-US (and ru-RU)

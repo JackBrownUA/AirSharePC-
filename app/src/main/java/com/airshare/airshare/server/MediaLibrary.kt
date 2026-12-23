@@ -119,23 +119,81 @@ pruneThumbCacheIfNeeded(force = true)
         cachedItems = emptyList()
     }
 
+    private fun scanFilesystemFallback(
+        rootDir: File,
+        rootPath: String,
+        out: MutableList<MediaItem>,
+    ) {
+        val rootWithSlash = if (rootPath.endsWith("/")) rootPath else "$rootPath/"
+        val seenPaths = HashSet<String>(out.size * 2 + 64)
+        for (item in out) seenPaths.add(item.absPath)
+        val visitedDirs = HashSet<String>()
+        val skipDirs = setOf(".thumbnails", ".trash", ".Trashes", FileOps.TRASH_DIR_NAME, "Android")
+        val mediaRoots = listOf("DCIM", "Pictures", "Movies", "Download")
+        val maxItems = 10_000
+        val maxVisited = 30_000
+        var visited = 0
+
+        fun walk(dir: File, depth: Int) {
+            if (depth > 6 || out.size >= maxItems || visited >= maxVisited) return
+            val dirCanon = try { dir.canonicalPath } catch (_: Exception) { return }
+            if (!visitedDirs.add(dirCanon)) return
+            val files = try { dir.listFiles() } catch (_: Exception) { null } ?: return
+            for (f in files) {
+                if (out.size >= maxItems || visited >= maxVisited) return
+                val n = f.name
+                if (n.isEmpty() || n.startsWith(".") || n in skipDirs || FileOps.isInternalHidden(n)) continue
+                if (try { java.nio.file.Files.isSymbolicLink(f.toPath()) } catch (_: Exception) { true }) continue
+                if (f.isDirectory) {
+                    walk(f, depth + 1)
+                } else if (f.isFile) {
+                    visited++
+                    val dot = n.lastIndexOf('.')
+                    val ext = if (dot >= 0) n.substring(dot).lowercase(Locale.ROOT) else ""
+                    val kind = when {
+                        ext in SecurityManager.IMAGE_EXTS -> "image"
+                        ext in SecurityManager.VIDEO_EXTS -> "video"
+                        else -> continue
+                    }
+                    val canon = try { f.canonicalPath } catch (_: Exception) { continue }
+                    if (!canon.startsWith(rootWithSlash)) continue
+                    val rel = canon.removePrefix(rootWithSlash).trimStart('/')
+                    if (rel.isEmpty() || rel.startsWith(".") || rel.contains("/.") || AccessPolicy.isInternalPath(rel)) continue
+                    if (!seenPaths.add(canon)) continue
+                    val bucket = f.parentFile?.name?.takeIf { it.isNotBlank() } ?: "Phone"
+                    val dateSec = (f.lastModified() / 1000L).coerceAtLeast(0L)
+                    out.add(MediaItem(0L, n, canon, rel, bucket, f.length(), dateSec, kind))
+                }
+            }
+        }
+
+        for (name in mediaRoots) {
+            val dir = File(rootDir, name)
+            if (dir.isDirectory) {
+                val isLink = try { java.nio.file.Files.isSymbolicLink(dir.toPath()) } catch (_: Exception) { true }
+                if (!isLink) walk(dir, 0)
+            }
+        }
+    }
+
     private fun queryAllMedia(): List<MediaItem> {
         val now = System.currentTimeMillis()
         synchronized(cacheLock) {
-            if (cachedItems.isNotEmpty() && (now - cachedAtMs) < 30_000L) {
+            if (cachedAtMs > 0L && (now - cachedAtMs) < 30_000L) {
                 return cachedItems
             }
         }
         synchronized(queryLock) {
             val now2 = System.currentTimeMillis()
             synchronized(cacheLock) {
-                if (cachedItems.isNotEmpty() && (now2 - cachedAtMs) < 30_000L) {
+                if (cachedAtMs > 0L && (now2 - cachedAtMs) < 30_000L) {
                     return cachedItems
                 }
             }
         val rootDir = store.getRootStorageDir()
         val rootPath = try { rootDir.canonicalPath } catch (_: Exception) { rootDir.absolutePath }
         val result = ArrayList<MediaItem>(2048)
+        var mediaStoreFailed = false
 
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
@@ -182,11 +240,17 @@ pruneThumbCacheIfNeeded(force = true)
                         result.add(MediaItem(id, name, absPath, rel, bucket, size, dateSec, kind))
                     }
                 }
-            } catch (e: Exception) { AppLog.w("MediaLibrary", "operation failed", e) }
+            } catch (e: Exception) {
+                mediaStoreFailed = true
+                AppLog.w("MediaLibrary", "MediaStore query failed", e)
+            }
         }
 
         scanUri(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image")
         scanUri(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video")
+        if (result.isEmpty() || mediaStoreFailed) {
+            scanFilesystemFallback(rootDir, rootPath, result)
+        }
         result.sortByDescending { it.dateModifiedSec }
         val map = HashMap<String, Long>(result.size * 2)
         for (item in result) map[item.absPath] = item.id
@@ -201,7 +265,8 @@ pruneThumbCacheIfNeeded(force = true)
     }
 
     fun findMediaId(file: File): Long {
-        if (idByPath.isEmpty()) queryAllMedia()
+        val needQuery = synchronized(cacheLock) { cachedAtMs == 0L }
+        if (needQuery) queryAllMedia()
         idByPath[file.absolutePath]?.let { return it }
         val p = try { file.canonicalPath } catch (_: Exception) { return 0L }
         return idByPath[p] ?: 0L

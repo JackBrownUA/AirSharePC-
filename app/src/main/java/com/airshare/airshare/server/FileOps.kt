@@ -72,6 +72,40 @@ object FileOps {
         }
     }
 
+    private fun isSymbolicLinkSafe(file: File): Boolean =
+        try { java.nio.file.Files.isSymbolicLink(file.toPath()) } catch (_: Exception) { true }
+
+    private fun copyRecursivelySafe(src: File, dest: File, storageRoot: File): Boolean {
+        val visitedDirs = HashSet<String>()
+        fun copyNode(s: File, d: File, depth: Int): Boolean {
+            if (depth > 32) return false
+            if (isSymbolicLinkSafe(s)) return false
+            if (!SecurityManager.isWithinStorage(storageRoot, s)) return false
+            if (s.isDirectory) {
+                val canon = try { s.canonicalPath } catch (_: Exception) { return false }
+                if (!visitedDirs.add(canon)) return false
+                if (!d.exists() && !d.mkdirs()) return false
+                val children = try { s.listFiles() } catch (_: Exception) { null } ?: return false
+                for (child in children) {
+                    if (isSymbolicLinkSafe(child)) continue
+                    if (!copyNode(child, File(d, child.name), depth + 1)) return false
+                }
+                try { d.setLastModified(s.lastModified()) } catch (_: Exception) {}
+                return true
+            } else if (s.isFile) {
+                d.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                s.copyTo(d, overwrite = true)
+                try { d.setLastModified(s.lastModified()) } catch (_: Exception) {}
+                return true
+            }
+            return false
+        }
+        return copyNode(src, dest, 0)
+    }
+
+    private fun canonicalHiddenKey(hidden: Set<String>): String =
+        if (hidden.isEmpty()) "" else hidden.map { it.replace("\\", "/").trim('/') }.sorted().joinToString("\u0000")
+
     private fun cleanRel(raw: String): String =
         raw.replace("\u0000", "").replace("\\", "/").trimStart('/')
 
@@ -94,10 +128,15 @@ object FileOps {
             val dest = File(dir, tid)
             val ok = src.renameTo(dest) || run {
                 try {
-                    src.copyRecursively(dest, overwrite = true)
-                    src.deleteRecursively()
-                    true
+                    if (copyRecursivelySafe(src, dest, storage)) {
+                        src.deleteRecursively()
+                        true
+                    } else {
+                        try { dest.deleteRecursively() } catch (_: Exception) {}
+                        false
+                    }
                 } catch (_: Exception) {
+                    try { dest.deleteRecursively() } catch (_: Exception) {}
                     false
                 }
             }
@@ -184,10 +223,13 @@ object FileOps {
             } catch (_: Exception) {
                 try {
                     val copied = if (src.isDirectory) {
-                        src.copyRecursively(dest, overwrite = true)
+                        copyRecursivelySafe(src, dest, storage)
                     } else {
-                        src.copyTo(dest, overwrite = true)
-                        true
+                        if (isSymbolicLinkSafe(src)) false else {
+                            src.copyTo(dest, overwrite = true)
+                            try { dest.setLastModified(src.lastModified()) } catch (_: Exception) {}
+                            true
+                        }
                     }
                     if (copied) {
                         src.deleteRecursively()
@@ -260,7 +302,7 @@ object FileOps {
             val files = paths.flatMap { p ->
                 val f = File(p)
                 if (f.isDirectory) {
-                    f.walkTopDown().filter { it.isFile }.take(500).map { it.absolutePath }.toList()
+                    f.walkTopDown().onEnter { d -> !isSymbolicLinkSafe(d) }.filter { it.isFile && !isSymbolicLinkSafe(it) }.take(500).map { it.absolutePath }.toList()
                 } else {
                     listOf(p)
                 }
@@ -276,11 +318,14 @@ object FileOps {
         }
     }
 
-    fun renameItem(storage: File, relPath: String, newName: String): Pair<Boolean, String> {
+    fun renameItem(storage: File, relPath: String, newName: String, showHidden: Boolean = false): Pair<Boolean, String> {
         val rel = cleanRel(relPath)
         val cleanNew = File(newName.replace("\u0000", "").trim()).name
         if (rel.isEmpty() || cleanNew.isEmpty() || cleanNew in setOf(".", "..") || isInternalHidden(cleanNew)) {
             return false to "Invalid name"
+        }
+        if (!showHidden && (cleanNew.startsWith(".") || AccessPolicy.isDotPath(rel))) {
+            return false to "Hidden names require Show Hidden"
         }
         val src = File(storage, rel)
         if (!SecurityManager.isWithinStorage(storage, src) || src.canonicalPath == storage.canonicalPath || !src.exists()) {
@@ -322,24 +367,8 @@ object FileOps {
                 } else {
                     SecurityManager.reserveUniqueFile(destDir, src.name)
                 }
-                fun preserveMtimes(sRoot: File, dRoot: File) {
-                    try {
-                        sRoot.walkTopDown().forEach { s ->
-                            val relP = s.relativeTo(sRoot).path
-                            val d = if (relP.isEmpty()) dRoot else File(dRoot, relP)
-                            if (d.exists()) d.setLastModified(s.lastModified())
-                        }
-                    } catch (e: Exception) {
-                        AppLog.w("FileOps", "preserveMtimes failed", e)
-                    }
-                }
                 if (copyMode) {
-                    if (src.isDirectory) {
-                        if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
-                    } else {
-                        src.copyTo(target, overwrite = true)
-                    }
-                    preserveMtimes(src, target)
+                    if (!copyRecursivelySafe(src, target, storage)) throw java.io.IOException("copy failed")
                     copyComplete = true
                 } else {
                     val moved = try {
@@ -353,12 +382,7 @@ object FileOps {
                         false
                     }
                     if (!moved) {
-                        if (src.isDirectory) {
-                            if (!src.copyRecursively(target, overwrite = true)) throw java.io.IOException("copy failed")
-                        } else {
-                            src.copyTo(target, overwrite = true)
-                        }
-                        preserveMtimes(src, target)
+                        if (!copyRecursivelySafe(src, target, storage)) throw java.io.IOException("copy failed")
                         copyComplete = true
                         if (!src.deleteRecursively()) throw java.io.IOException("copied, but source not fully removed (copy kept)")
                     } else {
@@ -376,11 +400,14 @@ object FileOps {
         return MoveCopyResult(done, failed)
     }
 
-    fun createFolder(storage: File, relParent: String, folderName: String): Pair<Boolean, String> {
+    fun createFolder(storage: File, relParent: String, folderName: String, showHidden: Boolean = false): Pair<Boolean, String> {
         val parentRel = cleanRel(relParent)
         val cleanName = File(folderName.replace("\u0000", "").trim()).name
         if (cleanName.isEmpty() || cleanName in setOf(".", "..") || isInternalHidden(cleanName)) {
             return false to "Invalid folder name"
+        }
+        if (!showHidden && (cleanName.startsWith(".") || AccessPolicy.isDotPath(parentRel))) {
+            return false to "Hidden names require Show Hidden"
         }
         val parentDir = if (parentRel.isEmpty()) storage else File(storage, parentRel)
         if (!SecurityManager.isWithinStorage(storage, parentDir) || !parentDir.isDirectory) {
@@ -392,26 +419,44 @@ object FileOps {
         return if (target.mkdir()) true to cleanName else false to "Cannot create folder"
     }
 
-    @Volatile private var recentCacheKey: String = ""; @Volatile private var recentCacheMs: Long = 0L; @Volatile private var recentCacheJson: String? = null; fun invalidateRecentCache() { recentCacheJson = null; recentCacheMs = 0L; invalidateSearchCache() }
+    private data class RecentCacheEntry(val key: String, val json: String, val createdMs: Long)
+    @Volatile private var recentCache: RecentCacheEntry? = null
+    private const val RECENT_CACHE_TTL_MS = 15_000L
     private const val SEARCH_CACHE_MAX = 32
-    private const val SEARCH_CACHE_TTL_MS = 60_000L
+    private const val SEARCH_CACHE_TTL_MS = 25_000L
     private data class SearchCacheEntry(val json: String, val createdMs: Long)
     private val searchCacheLock = Any()
     private val searchCache = object : LinkedHashMap<String, SearchCacheEntry>(SEARCH_CACHE_MAX, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SearchCacheEntry>?): Boolean = size > SEARCH_CACHE_MAX
     }
-    fun invalidateSearchCache() { synchronized(searchCacheLock) { searchCache.clear() } }
+    fun invalidateRecentCache() {
+        recentCache = null
+        invalidateSearchCache()
+    }
+    fun invalidateSearchCache() {
+        synchronized(searchCacheLock) { searchCache.clear() }
+    }
     fun scanRecentFiles(storage: File, hiddenItems: Set<String>, limit: Int = 100, rootPrefix: String = ""): JSONArray {
-        val cacheKey = "${storage.absolutePath}|${hiddenItems.hashCode()}|$limit|$rootPrefix"; val now = System.currentTimeMillis(); val cached = recentCacheJson; if (cached != null && cacheKey == recentCacheKey && now - recentCacheMs < 15_000L) return JSONArray(cached); data class Entry(val name: String, val rel: String, val size: Long, val mtime: Long, val kind: String)
+        val cacheKey = "${storage.absolutePath}\u0001${canonicalHiddenKey(hiddenItems)}\u0001$limit\u0001$rootPrefix"
+        val now = System.currentTimeMillis()
+        val cached = recentCache
+        if (cached != null && cached.key == cacheKey && now - cached.createdMs < RECENT_CACHE_TTL_MS) {
+            return JSONArray(cached.json)
+        }
+        data class Entry(val name: String, val rel: String, val size: Long, val mtime: Long, val kind: String)
         val heap = PriorityQueue<Entry>(limit.coerceAtLeast(1) + 1, compareBy<Entry> { it.mtime })
         var visited = 0
+        val visitedDirs = HashSet<String>()
         val skip = setOf(".thumbnails", ".trash", ".Trashes", TRASH_DIR_NAME, "Android")
         fun walk(dir: File, relPrefix: String, depth: Int) {
             if (depth > 5 || visited >= 20_000) return
+            val dirCanon = try { dir.canonicalPath } catch (_: Exception) { return }
+            if (!visitedDirs.add(dirCanon)) return
             val files = dir.listFiles() ?: return
             for (f in files) {
                 val n = f.name
                 if (n.startsWith(".") || isInternalHidden(n) || n in skip) continue
+                if (isSymbolicLinkSafe(f)) continue
                 val rel = if (relPrefix.isEmpty()) n else "$relPrefix/$n"
                 val fullRel = if (rootPrefix.isEmpty()) rel else "$rootPrefix/$rel"
                 if (AccessPolicy.isInternalPath(fullRel) || AccessPolicy.isHiddenPath(fullRel, hiddenItems)) continue
@@ -444,26 +489,31 @@ object FileOps {
                     .put("kind", e.kind),
             )
         }
-        recentCacheKey = cacheKey; recentCacheJson = arr.toString(); recentCacheMs = System.currentTimeMillis(); return arr
+        recentCache = RecentCacheEntry(cacheKey, arr.toString(), System.currentTimeMillis())
+        return arr
     }
 
     fun searchStorage(storage: File, query: String, folderLabel: String, hiddenSet: Set<String> = emptySet(), showHidden: Boolean = false, rootPrefix: String = ""): JSONArray {
         val tokens = query.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
         val arr = JSONArray()
         if (tokens.isEmpty()) return arr
-        val cacheKey = "${storage.absolutePath}|${tokens.joinToString(" ")}|$folderLabel|${hiddenSet.hashCode()}|$showHidden|$rootPrefix"
+        val cacheKey = "${storage.absolutePath}\u0001${tokens.joinToString(" ")}\u0001$folderLabel\u0001${canonicalHiddenKey(hiddenSet)}\u0001$showHidden\u0001$rootPrefix"
         val cached = synchronized(searchCacheLock) { searchCache[cacheKey] }
         if (cached != null && System.currentTimeMillis() - cached.createdMs < SEARCH_CACHE_TTL_MS) return JSONArray(cached.json)
         val skip = setOf(".thumbnails", ".trash", ".Trashes", TRASH_DIR_NAME)
-      val deadlineNs = System.nanoTime() + 3_000_000_000L
+        val visitedDirs = HashSet<String>()
+        val deadlineNs = System.nanoTime() + 3_000_000_000L
         fun walk(dir: File, relPrefix: String, depth: Int) {
             if (arr.length() >= 5000 || System.nanoTime() > deadlineNs) { return }
             if (depth > 8) return
+            val dirCanon = try { dir.canonicalPath } catch (_: Exception) { return }
+            if (!visitedDirs.add(dirCanon)) return
             val files = dir.listFiles() ?: return
             for (f in files) {
                 if (arr.length() >= 5000 || System.nanoTime() > deadlineNs) return
                 val n = f.name
                 if (isInternalHidden(n) || n in skip) continue
+                if (isSymbolicLinkSafe(f)) continue
                 val rel = if (relPrefix.isEmpty()) n else "$relPrefix/$n"
                 val fullRel = if (rootPrefix.isEmpty()) rel else "$rootPrefix/$rel"
                 if (AccessPolicy.isInternalPath(fullRel)) continue
@@ -499,10 +549,14 @@ object FileOps {
     fun cleanupOrphanParts(storage: File, olderThanMs: Long = 3_600_000L): Int {
         var removed = 0
         val now = System.currentTimeMillis()
+        val visitedDirs = HashSet<String>()
         fun walk(dir: File, depth: Int) {
             if (depth > 6) return
+            val dirCanon = try { dir.canonicalPath } catch (_: Exception) { return }
+            if (!visitedDirs.add(dirCanon)) return
             val list = try { dir.listFiles() } catch (_: Exception) { null } ?: return
             for (f in list) {
+                if (isSymbolicLinkSafe(f)) continue
                 if (f.isDirectory) {
                     if (f.name != TRASH_DIR_NAME && f.name != "Android") walk(f, depth + 1)
                 } else if (f.name.startsWith(".airshare_") && f.name.endsWith(".part") && now - f.lastModified() > olderThanMs) {

@@ -53,9 +53,7 @@ class HttpServer(
     private val activeTransfers = java.util.concurrent.atomic.AtomicInteger(0)
     private val ipConnections = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
     private val ipPreAuthConnections = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
-    private data class SearchCacheEntry(val cachedAtMs: Long, val results: JSONArray)
     private val dirListCache = ConcurrentHashMap<String, DirListCacheEntry>()
-    private val searchCache = ConcurrentHashMap<String, SearchCacheEntry>()
     private val openSockets: MutableSet<Socket> = java.util.Collections.newSetFromMap(ConcurrentHashMap<Socket, Boolean>())
 
     private class HeaderTooLarge : java.io.IOException()
@@ -81,7 +79,7 @@ class HttpServer(
 
     private fun invalidateDirListCache() {
         dirListCache.clear()
-        searchCache.clear()
+        FileOps.invalidateSearchCache()
     }
 
     private fun tryAcquireIpSlot(
@@ -446,7 +444,8 @@ class HttpServer(
 
             
 
-            val session = SecurityManager.getSession(cookies["airshare_auth"], ip, store.password, reqDevId)
+            val currentPwd = store.password
+            val session = if (currentPwd.isNotEmpty()) SecurityManager.getSession(cookies["airshare_auth"], ip, currentPwd, reqDevId) else null
             if (session == null) {
                 if (path.startsWith("/api/") || path == "/upload") {
                     sendJson(out, 401, JSONObject().put("error", "Unauthorized"))
@@ -520,19 +519,7 @@ class HttpServer(
                     val fl = AppI18n.tr(context, "web_folder", lang)
                     val showHid = session.trusted && store.showHidden
                     val storage = activeStorage()
-                    val nowMs = System.currentTimeMillis()
-                    val searchKey = "${storage.absolutePath}|$showHid|$lang|${q.trim().lowercase(Locale.ROOT)}"
-                    val cachedSearch = searchCache[searchKey]
-                    val all = if (cachedSearch != null && (nowMs - cachedSearch.cachedAtMs) <= 25_000L) {
-                        cachedSearch.results
-                    } else {
-                        val scanned = FileOps.searchStorage(storage, q, fl, store.hiddenItems.toSet(), showHid, rootPrefix = activePrefix(storage))
-                        if (searchCache.size >= 16) {
-                            searchCache.entries.minByOrNull { it.value.cachedAtMs }?.key?.let { searchCache.remove(it) }
-                        }
-                        searchCache[searchKey] = SearchCacheEntry(nowMs, scanned)
-                        scanned
-                    }
+                    val all = FileOps.searchStorage(storage, q, fl, store.hiddenItems.toSet(), showHid, rootPrefix = activePrefix(storage))
                     val total = all.length()
                     val totalPages = if (total == 0) 1 else ((total + limit - 1) / limit)
                     val safePage = page.coerceAtMost(totalPages)
@@ -706,6 +693,11 @@ class HttpServer(
     }
 
     private fun handleAuthClaim(ins: InputStream, out: OutputStream, ip: String, headers: Map<String, String>) {
+        val currentPwd = store.password
+        if (currentPwd.isEmpty()) {
+            sendJson(out, 503, JSONObject().put("error", "Keystore temporarily unavailable"))
+            return
+        }
         val raw = readBodyBytes(ins, headers, 8192).toString(Charsets.UTF_8)
         val obj = try { JSONObject(raw.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
         val cid = obj.optString("cid", "")
@@ -716,7 +708,7 @@ class HttpServer(
         }
         SecurityManager.clearAuthFailures(ip, ch.deviceId)
         if (ch.trusted && ch.deviceId.isNotBlank()) store.trustDevice(ch.deviceId)
-        val tok = SecurityManager.createSessionToken(ip, store.password, ch.trusted, ch.deviceId); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = if (ch.deviceId.isNotBlank()) "$authCookie\r\nSet-Cookie: airshare_dev=${ch.deviceId}; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000" else authCookie
+        val tok = SecurityManager.createSessionToken(ip, currentPwd, ch.trusted, ch.deviceId); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = if (ch.deviceId.isNotBlank()) "$authCookie\r\nSet-Cookie: airshare_dev=${ch.deviceId}; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000" else authCookie
         sendJson(
             out,
             200,
@@ -738,6 +730,11 @@ class HttpServer(
             sendJson(out, 429, JSONObject().put("error", AppI18n.tr(context, "web_rate_limit", lang, "sec" to retrySec)), extraHeaders = mapOf("Retry-After" to retrySec.toString()))
             return
         }
+        val currentPwd = store.password
+        if (currentPwd.isEmpty()) {
+            sendJson(out, 503, JSONObject().put("error", "Keystore temporarily unavailable"))
+            return
+        }
         val raw = readBodyBytes(ins, headers, 8192).toString(Charsets.UTF_8)
         val obj = try { JSONObject(raw.ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
         val nonce = obj.optString("nonce", "").trim()
@@ -745,7 +742,7 @@ class HttpServer(
         val proofOk = nonce.isNotEmpty() &&
             SecurityManager.isValidSha256Hex(proof) &&
             SecurityManager.consumeLoginNonce(nonce, ip) &&
-            SecurityManager.constantTimeEquals(proof, SecurityManager.computePinProof(nonce, store.password))
+            SecurityManager.constantTimeEquals(proof, SecurityManager.computePinProof(nonce, currentPwd))
 
         if (proofOk) {
             val devId = deviceIdFrom(reqCookies)
@@ -756,7 +753,7 @@ class HttpServer(
                 AppLog.w("HttpServer", "login role_select challenge=${ch.id} ip=$ip")
                 onChallengeCreated(ch)
             }
-            val tok = SecurityManager.createSessionToken(ip, store.password, trusted = startTrusted, deviceId = devId)
+            val tok = SecurityManager.createSessionToken(ip, currentPwd, trusted = startTrusted, deviceId = devId)
             val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"
             val cookieHeader = "$authCookie\r\nSet-Cookie: airshare_dev=$devId; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000"
             sendJson(
@@ -905,14 +902,43 @@ class HttpServer(
             return (0 until a.length()).mapNotNull { a.optString(it)?.takeIf { s -> s.isNotBlank() } }
         }
 
+        val showHidden = store.showHidden
+        val hiddenSet = store.hiddenItems.toSet()
+        fun isBlockedHidden(rootRel: String): Boolean =
+            !showHidden && (AccessPolicy.isDotPath(rootRel) || AccessPolicy.isHiddenPath(rootRel, hiddenSet))
+
         when (op) {
             "rename" -> {
-                val oldPath = obj.optString("path"); val newName = obj.optString("new_name"); if (AccessPolicy.isInternalPath(oldPath) || AccessPolicy.isInternalPath(newName)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.renameItem(active, oldPath, newName)
+                val oldPath = obj.optString("path")
+                val newName = obj.optString("new_name")
+                val cleanNew = File(newName.replace("\u0000", "").trim()).name
+                val safeOldRel = AccessPolicy.relativePath(active, File(active, oldPath))
+                if (safeOldRel.isNullOrBlank() || AccessPolicy.isInternalPath(oldPath) || AccessPolicy.isInternalPath(newName) ||
+                    isBlockedHidden(toRootRel(activePrefix(active), safeOldRel)) || (!showHidden && cleanNew.startsWith("."))
+                ) {
+                    sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path"))
+                    return
+                }
+                val (ok, msg) = FileOps.renameItem(active, oldPath, newName, showHidden = showHidden)
                 if (ok) { FileOps.invalidateRecentCache(); invalidateDirListCache(); val prefix = activePrefix(active); val oldFile = File(active, oldPath); val newFile = File(oldFile.parentFile ?: active, msg); val oldRel = AccessPolicy.relativePath(active, oldFile); val newRel = AccessPolicy.relativePath(active, newFile); if (!oldRel.isNullOrBlank() && !newRel.isNullOrBlank()) { val oldRootRel = toRootRel(prefix, oldRel); val newRootRel = toRootRel(prefix, newRel); store.renameEntryPrefix(oldRootRel, newRootRel); FileOps.notifyMediaScanner(context, listOf(oldFile.absolutePath, newFile.absolutePath)) } }; sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
             }
             "move", "copy" -> {
                 val storage = if (useRoot) root else active
-                val paths = jsonStringList("paths"); val destDir = obj.optString("dest_dir"); if (paths.any { AccessPolicy.isInternalPath(it) } || AccessPolicy.isInternalPath(destDir)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }
+                val prefix = activePrefix(storage)
+                val paths = jsonStringList("paths")
+                val destDir = obj.optString("dest_dir")
+                val safeDestRel = AccessPolicy.relativePath(storage, if (destDir.isBlank()) storage else File(storage, destDir))
+                if (safeDestRel == null || paths.any { AccessPolicy.isInternalPath(it) } || AccessPolicy.isInternalPath(destDir) ||
+                    isBlockedHidden(toRootRel(prefix, safeDestRel))
+                ) {
+                    sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path"))
+                    return
+                }
+                val safePaths = paths.map { p -> AccessPolicy.relativePath(storage, File(storage, p)) }
+                if (safePaths.any { it.isNullOrBlank() || isBlockedHidden(toRootRel(prefix, it)) }) {
+                    sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path"))
+                    return
+                }
                 if (useRoot) {
                     val isMedia: (String) -> Boolean = { p -> val ext = File(p).extension.lowercase(Locale.ROOT).let { e -> if (e.isEmpty()) "" else ".$e" }; ext in SecurityManager.IMAGE_EXTS || ext in SecurityManager.VIDEO_EXTS }
                     val destInActive = AccessPolicy.relativePath(active, if (destDir.isBlank()) root else File(root, destDir)) != null
@@ -922,12 +948,22 @@ class HttpServer(
                         sendJson(out, 403, JSONObject().put("ok", false).put("msg", "Forbidden path outside active folder")); return
                     }
                 }
-                val res = FileOps.moveOrCopyItems(storage, paths, destDir, op == "copy"); val prefix = activePrefix(storage); if (op == "move") { res.done.forEach { (o, n) -> store.renameEntryPrefix(toRootRel(prefix, o), toRootRel(prefix, n)) } }; if (res.done.isNotEmpty()) { val destPaths = res.done.map { File(storage, it.second).absolutePath }; val srcPaths = if (op == "move") res.done.map { File(storage, it.first).absolutePath } else emptyList(); FileOps.notifyMediaScannerAndWait(context, destPaths + srcPaths) }
+                val res = FileOps.moveOrCopyItems(storage, paths, destDir, op == "copy"); if (op == "move") { res.done.forEach { (o, n) -> store.renameEntryPrefix(toRootRel(prefix, o), toRootRel(prefix, n)) } }; if (res.done.isNotEmpty()) { val destPaths = res.done.map { File(storage, it.second).absolutePath }; val srcPaths = if (op == "move") res.done.map { File(storage, it.first).absolutePath } else emptyList(); FileOps.notifyMediaScannerAndWait(context, destPaths + srcPaths) }
                 mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache(); invalidateDirListCache(); val code = when { res.failed.isEmpty() -> 200; res.done.isEmpty() -> 400; else -> 207 }; val failedArr = JSONArray(); for ((p, err) in res.failed) { failedArr.put(JSONObject().put("path", p).put("error", err)) }; sendJson(out, code, JSONObject().put("ok", res.failed.isEmpty()).put("done", JSONArray(res.done.map { it.first })).put("failed", failedArr))
             }
             "mkdir" -> {
-                val dir = obj.optString("dir"); val name = obj.optString("name"); if (AccessPolicy.isInternalPath(dir) || AccessPolicy.isInternalPath(name)) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }; val (ok, msg) = FileOps.createFolder(active, dir, name)
-                if (ok) invalidateDirListCache()
+                val dir = obj.optString("dir")
+                val name = obj.optString("name")
+                val cleanName = File(name.replace("\u0000", "").trim()).name
+                val safeDirRel = AccessPolicy.relativePath(active, if (dir.isBlank()) active else File(active, dir))
+                if (safeDirRel == null || AccessPolicy.isInternalPath(dir) || AccessPolicy.isInternalPath(name) ||
+                    isBlockedHidden(toRootRel(activePrefix(active), safeDirRel)) || (!showHidden && cleanName.startsWith("."))
+                ) {
+                    sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path"))
+                    return
+                }
+                val (ok, msg) = FileOps.createFolder(active, dir, name, showHidden = showHidden)
+                if (ok) { FileOps.invalidateRecentCache(); invalidateDirListCache() }
                 sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
             }
             "delete" -> {
@@ -935,16 +971,25 @@ class HttpServer(
                 if (rawPaths.any { AccessPolicy.isInternalPath(it) }) { sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return }
                 val rootPaths = if (useRoot) {
                     val isMedia: (String) -> Boolean = { p -> val ext = File(p).extension.lowercase(Locale.ROOT).let { e -> if (e.isEmpty()) "" else ".$e" }; ext in SecurityManager.IMAGE_EXTS || ext in SecurityManager.VIDEO_EXTS }
-                    if (rawPaths.any { p -> AccessPolicy.relativePath(active, File(root, p)) == null && !isMedia(p) }) {
+                    val resolved = rawPaths.map { p -> AccessPolicy.relativePath(root, File(root, p)) }
+                    if (resolved.any { it.isNullOrBlank() || AccessPolicy.isInternalPath(it) || isBlockedHidden(it) }) {
+                        sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return
+                    }
+                    val safeList = resolved.filterNotNull()
+                    if (safeList.any { p -> AccessPolicy.relativePath(active, File(root, p)) == null && !isMedia(p) }) {
                         sendJson(out, 403, JSONObject().put("ok", false).put("msg", "Forbidden path outside active folder")); return
                     }
-                    rawPaths
+                    safeList
                 } else {
                     val prefix = activePrefix(active)
-                    rawPaths.mapNotNull { rel ->
+                    val resolved = rawPaths.mapNotNull { rel ->
                         val safeRel = AccessPolicy.relativePath(active, File(active, rel))
                         if (safeRel.isNullOrBlank()) null else toRootRel(prefix, safeRel)
                     }
+                    if (resolved.any { AccessPolicy.isInternalPath(it) || isBlockedHidden(it) }) {
+                        sendJson(out, 400, JSONObject().put("ok", false).put("msg", "Protected path")); return
+                    }
+                    resolved
                 }
                 val moved = FileOps.moveToTrash(root, rootPaths)
                 if (moved.isNotEmpty()) FileOps.notifyMediaScannerAndWait(context, moved.map { File(root, it).absolutePath })
@@ -967,8 +1012,9 @@ class HttpServer(
             }
             "fav" -> {
                 val relActive = obj.optString("rel_path").trim('/')
-                val rootRel = toRootRel(activePrefix(active), relActive)
-                if (relActive.isEmpty() || AccessPolicy.isInternalPath(rootRel) || AccessPolicy.relativePath(active, File(active, relActive)) == null) {
+                val safeRel = AccessPolicy.relativePath(active, File(active, relActive))
+                val rootRel = if (safeRel.isNullOrBlank()) "" else toRootRel(activePrefix(active), safeRel)
+                if (relActive.isEmpty() || safeRel.isNullOrBlank() || AccessPolicy.isInternalPath(rootRel) || isBlockedHidden(rootRel)) {
                     sendJson(out, 400, JSONObject().put("ok", false)); return
                 }
                 val list = store.favorites.toMutableList()
@@ -979,8 +1025,9 @@ class HttpServer(
             }
             "hide" -> {
                 val relActive = obj.optString("rel_path").trim('/')
-                val rootRel = toRootRel(activePrefix(active), relActive)
-                if (relActive.isEmpty() || AccessPolicy.isInternalPath(rootRel) || AccessPolicy.relativePath(active, File(active, relActive)) == null) {
+                val safeRel = AccessPolicy.relativePath(active, File(active, relActive))
+                val rootRel = if (safeRel.isNullOrBlank()) "" else toRootRel(activePrefix(active), safeRel)
+                if (relActive.isEmpty() || safeRel.isNullOrBlank() || AccessPolicy.isInternalPath(rootRel) || isBlockedHidden(rootRel)) {
                     sendJson(out, 400, JSONObject().put("ok", false)); return
                 }
                 val list = store.hiddenItems.toMutableList()
@@ -1291,8 +1338,19 @@ class HttpServer(
         val maxZipEntryBytes = 2L * 1024L * 1024L * 1024L
         try {
             java.util.zip.ZipFile(zf).use { zip ->
-                val ze = zip.getEntry(cleanEntry) ?: zip.entries().asSequence().firstOrNull { e ->
-                    !e.isDirectory && ZipBrowser.sanitizeEntryPath(e.name) == cleanEntry
+                val ze = zip.getEntry(cleanEntry) ?: run {
+                    val enum = zip.entries()
+                    var scanned = 0
+                    var match: java.util.zip.ZipEntry? = null
+                    while (enum.hasMoreElements() && scanned < ZipBrowser.MAX_ENTRIES) {
+                        val e = enum.nextElement()
+                        scanned++
+                        if (!e.isDirectory && ZipBrowser.sanitizeEntryPath(e.name) == cleanEntry) {
+                            match = e
+                            break
+                        }
+                    }
+                    match
                 }
                 if (ze == null || ze.isDirectory) {
                     sendText(out, 404, "Not Found", "Entry not found")

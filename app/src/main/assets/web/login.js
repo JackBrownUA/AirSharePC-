@@ -353,10 +353,19 @@
     if (langBtn && langDropdown) {
       const active = LANGS.find(l => l.code === curLang) || LANGS[0];
       langBtn.innerHTML = active.svg + '<span>' + active.code.toUpperCase() + '</span>';
-      langDropdown.innerHTML = '<div class="lang-header">ЯЗЫК / LANGUAGE</div>' + LANGS.map(l =>
-        '<button type="button" class="lang-option' + (l.code === active.code ? ' active' : '') + '" data-lang="' + l.code + '">' +
-        l.svg + '<span>' + l.label + '</span><span class="lang-radio"></span></button>'
-      ).join("");
+      langDropdown.innerHTML = "";
+      const langHdr = document.createElement("div");
+      langHdr.className = "lang-header";
+      langHdr.textContent = t("lang_title");
+      langDropdown.appendChild(langHdr);
+      for (const l of LANGS) {
+        const opt = document.createElement("button");
+        opt.type = "button";
+        opt.className = "lang-option" + (l.code === active.code ? " active" : "");
+        opt.setAttribute("data-lang", l.code);
+        opt.innerHTML = l.svg + "<span>" + l.label + '</span><span class="lang-radio"></span>';
+        langDropdown.appendChild(opt);
+      }
       langBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         langDropdown.style.display = langDropdown.style.display === "none" ? "block" : "none";

@@ -31,7 +31,13 @@ data class StorageStats(
 class SettingsStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("airshare_prefs_v2", Context.MODE_PRIVATE)
 
+    private data class PinCache(val blob: String, val pin: String)
+
     companion object {
+        private val pinLock = Any()
+        @Volatile
+        private var cachedPin: PinCache? = null
+
         val SUPPORTED_LANGUAGES = listOf(
             "en" to "English",
             "es" to "Español",
@@ -151,30 +157,54 @@ class SettingsStore(private val context: Context) {
         val enc = encryptPin(clean)
         if (enc != null) {
             prefs.edit().putString("password_enc", enc).remove("password").apply()
+            cachedPin = PinCache(enc, clean)
         } else {
             prefs.edit().putString("password", clean).remove("password_enc").apply()
+            cachedPin = PinCache("plain:$clean", clean)
         }
     }
 
     var password: String
         get() {
             val enc = prefs.getString("password_enc", null)
-            if (!enc.isNullOrBlank()) {
-                val dec = decryptPin(enc)
-                if (!dec.isNullOrBlank() && !isWeakPin(dec)) return dec
+            val snap = cachedPin
+            if (!enc.isNullOrBlank() && snap != null && snap.blob == enc) {
+                return snap.pin
             }
-            val legacy = prefs.getString("password", "") ?: ""
-            if (legacy.isNotBlank() && !isWeakPin(legacy)) {
-                savePin(legacy)
-                return legacy
+            return synchronized(pinLock) {
+                val encLocked = prefs.getString("password_enc", null)
+                val snapLocked = cachedPin
+                if (!encLocked.isNullOrBlank()) {
+                    if (snapLocked != null && snapLocked.blob == encLocked) {
+                        return@synchronized snapLocked.pin
+                    }
+                    val dec = decryptPin(encLocked)
+                    if (!dec.isNullOrBlank() && !isWeakPin(dec)) {
+                        cachedPin = PinCache(encLocked, dec)
+                        return@synchronized dec
+                    }
+                    // Fail closed without overwriting existing password_enc on Keystore hiccup/error.
+                    AppLog.w("SettingsStore", "Existing encrypted PIN could not be decrypted; refusing silent reset")
+                    return@synchronized ""
+                }
+                val legacy = prefs.getString("password", "") ?: ""
+                if (legacy.isNotBlank() && !isWeakPin(legacy)) {
+                    if (snapLocked != null && snapLocked.blob == "plain:$legacy") {
+                        return@synchronized snapLocked.pin
+                    }
+                    savePin(legacy)
+                    return@synchronized legacy
+                }
+                val fresh = generatePin()
+                savePin(fresh)
+                fresh
             }
-            val fresh = generatePin()
-            savePin(fresh)
-            return fresh
         }
         set(value) {
-            val clean = if (isWeakPin(value)) generatePin() else value.trim()
-            savePin(clean)
+            synchronized(pinLock) {
+                val clean = if (isWeakPin(value)) generatePin() else value.trim()
+                savePin(clean)
+            }
         }
 
     var port: Int

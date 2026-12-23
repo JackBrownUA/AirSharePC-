@@ -1775,7 +1775,7 @@ const rawLang = (window.__INIT_LANG__ && window.__INIT_LANG__ !== "__INIT_LANG__
   const langDrop = document.getElementById("lang-dropdown");
   if (langBtn && langDrop) {
      langBtn.innerHTML = (langFlags[curLang] || langFlags.en) + " " + curLang.toUpperCase() + " ▾";
-    langDrop.innerHTML = `<div class="lang-header">ЯЗЫК / LANGUAGE</div>`;
+    langDrop.innerHTML = `<div class="lang-header">${esc(t("lang_title"))}</div>`;
     const langNames = { en: "English", es: "Español", de: "Deutsch", lt: "Lietuvių", ru: "Русский", uk: "Українська" };
     for (const code of ["en", "es", "de", "lt", "ru", "uk"]) {
       const svg = langFlags[code];
