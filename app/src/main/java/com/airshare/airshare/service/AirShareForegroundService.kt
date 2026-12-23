@@ -432,15 +432,18 @@ class AirShareForegroundService : Service() {
     }
 
     private fun renewWakeLock() {
-        try {
-            val wl = wakeLock
-            if (wl != null) {
-                wl.acquire(6 * 60 * 60 * 1000L)
-            } else {
-                acquireLocks()
+        synchronized(lifecycleLock) {
+            if (httpServer == null || isStopping.get()) return
+            try {
+                val wl = wakeLock
+                if (wl != null) {
+                    wl.acquire(6 * 60 * 60 * 1000L)
+                } else {
+                    acquireLocks()
+                }
+            } catch (e: Exception) {
+                AppLog.w(TAG, "renewWakeLock failed", e)
             }
-        } catch (e: Exception) {
-            AppLog.w(TAG, "renewWakeLock failed", e)
         }
     }
 

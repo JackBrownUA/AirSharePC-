@@ -972,13 +972,6 @@ if (btnHide) {
 let _ambilightRaf = 0, _resumeHideTimer = 0, _resumeFadeTimer = 0;
 let _cinemaMediaEl = null;
 
-function formatCinemaTime(sec) {
-  if (!isFinite(sec) || sec < 0) return "0:00";
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return m + ":" + (s < 10 ? "0" : "") + s;
-}
-
 function stopCinemaMedia(forceStop) {
   if (_ambilightRaf) { cancelAnimationFrame(_ambilightRaf); _ambilightRaf = 0; } if (_resumeHideTimer) { clearTimeout(_resumeHideTimer); _resumeHideTimer = 0; } if (_resumeFadeTimer) { clearTimeout(_resumeFadeTimer); _resumeFadeTimer = 0; } const _rb = document.getElementById("cinema-resume"); if (_rb) { _rb.classList.remove("is-hiding"); _rb.style.display = "none"; } const _osd = document.getElementById("cinema-osd"); if (_osd) _osd.classList.remove("show");
   const modal = document.getElementById("modal-cinema");
@@ -1055,12 +1048,7 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
   const dlEl = document.getElementById("cinema-dl");
   const ambCanvas = document.getElementById("ambilightCanvas");
   const ambBtn = document.getElementById("cinema-ambient-btn");
-  const controls = document.getElementById("cinema-controls");
-  const playBtn = document.getElementById("c-play");
-  const seekEl = document.getElementById("c-seek");
-  const timeEl = document.getElementById("c-time");
-  const speedBtn = document.getElementById("c-speed");
-  const fsBtn = document.getElementById("c-fs");
+  let startAmbLoop = null;
   const closeBtn = document.getElementById("cinema-close"); const prevBtn = document.getElementById("cinema-prev"); const nextBtn = document.getElementById("cinema-next"); const showNav = !!(state.cinemaList && state.cinemaList.length > 1); if (prevBtn) prevBtn.style.display = showNav ? "flex" : "none"; if (nextBtn) nextBtn.style.display = showNav ? "flex" : "none";
 
   if (titleEl) titleEl.textContent = title || "";
@@ -1079,13 +1067,18 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
       ambBtn.classList.toggle("active", _ambilightEnabled);
       if (ambCanvas) {
         ambCanvas.classList.toggle("amb-off", !_ambilightEnabled);
-        if (!_ambilightEnabled) ambCanvas.getContext("2d").clearRect(0, 0, 64, 36); else if (_cinemaMediaEl) { try { ambCanvas.getContext("2d").drawImage(_cinemaMediaEl, 0, 0, 64, 36); } catch (_) {} }
+        if (!_ambilightEnabled) {
+          if (_ambilightRaf) { cancelAnimationFrame(_ambilightRaf); _ambilightRaf = 0; }
+          ambCanvas.getContext("2d").clearRect(0, 0, 64, 36);
+        } else {
+          if (_cinemaMediaEl) { try { ambCanvas.getContext("2d").drawImage(_cinemaMediaEl, 0, 0, 64, 36); } catch (_) {} }
+          if (startAmbLoop) startAmbLoop();
+        }
       }
     };
   }
 
   if (kind === "img" || kind === "image") {
-    if (controls) controls.style.display = "none";
     const img = document.createElement("img");
     img.className = "cinema-media";
     img.src = previewUrl;
@@ -1102,85 +1095,58 @@ function openCinemaList(list, idx) { state.cinemaList = Array.isArray(list) ? li
     m.autoplay = true;
     if (isVid) m.playsInline = true;
     m.controls = true;
-      if (controls) controls.style.display = "none";
     m.id = "mainVideo"; m.preload = "auto"; m.addEventListener("error", () => {
         const vErr = t("web_video_error") || "Video codec/stream error - try Download";
         toast(vErr);
-        body.innerHTML = `<div class="cinema-error-box"><p>${esc(vErr)}</p><a class="btn primary" href="${esc(dlUrl)}" download>${esc(t("web_ctx_download") || "Download")}</a></div>`;
+        body.innerHTML = `<div class="cinema-error-box"><p>${esc(vErr)}</p><a class="btn-primary" href="${esc(dlUrl)}" download>${esc(t("web_ctx_download") || "Download")}</a></div>`;
         }); m.src = previewUrl;
     _cinemaMediaEl = m;
     body.appendChild(m); m.play().catch(() => {}); if (isVid) { const pipBtn = document.getElementById("c-pip"); if (pipBtn) { pipBtn.style.display = document.pictureInPictureEnabled ? "" : "none"; pipBtn.onclick = async () => { if (m.readyState < 1) { toast(t("web_video_loading")); return; } try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else if (m.requestPictureInPicture) await m.requestPictureInPicture(); } catch (e) { toast("PiP error: " + (e && e.message ? e.message : e)); } }; } const miniBtn = document.getElementById("c-mini"); const cardEl = document.getElementById("cinema-card"); if (miniBtn && cardEl) { cardEl.classList.remove("mini-mode"); miniBtn.onclick = () => cardEl.classList.toggle("mini-mode"); } const resBox = document.getElementById("cinema-resume"); const resTxt = document.getElementById("c-resume-text"); const resBtn = document.getElementById("c-resume-btn"); const posKey = "airshare_pos_" + (relPath || title); const dismissResume = (instant) => { clearTimeout(_resumeHideTimer); clearTimeout(_resumeFadeTimer); _resumeHideTimer = 0; _resumeFadeTimer = 0; if (!resBox) return; if (instant) { resBox.classList.remove("is-hiding"); resBox.style.display = "none"; } else { resBox.classList.add("is-hiding"); _resumeFadeTimer = setTimeout(() => { _resumeFadeTimer = 0; resBox.style.display = "none"; resBox.classList.remove("is-hiding"); }, 360); } }; const armResumeHide = (ms) => { clearTimeout(_resumeHideTimer); _resumeHideTimer = setTimeout(() => dismissResume(false), ms); }; dismissResume(true); const savedPos = readSavedPos(posKey); if (savedPos > 5 && resBox && resTxt && resBtn) { const mm = Math.floor(savedPos / 60), ss = String(Math.floor(savedPos % 60)).padStart(2, "0"); resTxt.textContent = mm + ":" + ss; resBox.classList.remove("is-hiding"); resBox.style.display = "flex"; armResumeHide(5000); resBox.onmouseenter = () => { clearTimeout(_resumeHideTimer); _resumeHideTimer = 0; }; resBox.onmouseleave = () => { if (resBox.style.display !== "none" && !resBox.classList.contains("is-hiding")) armResumeHide(2500); }; resBtn.onclick = () => { m.currentTime = savedPos; dismissResume(true); }; m.addEventListener("seeking", () => { if (resBox.style.display !== "none") dismissResume(false); }, { once: true }); } let lastSavedSec = -10; m.addEventListener("timeupdate", () => { const cur = Math.floor(m.currentTime || 0); if (Number.isFinite(m.duration) && m.duration > 10 && m.currentTime >= m.duration - 3) { try { localStorage.removeItem(posKey); } catch (_) {} lastSavedSec = cur; return; } if (cur > 5 && Math.abs(cur - lastSavedSec) >= 2) { lastSavedSec = cur; writeSavedPos(posKey, cur); } }); m.addEventListener("ended", () => { try { localStorage.removeItem(posKey); } catch (_) {} dismissResume(true); }); }
 
-    if (controls) {
-      controls.style.display = "none";
-      const speeds = [1, 1.25, 1.5, 2, 0.5];
-      let sIdx = 0;
-      if (speedBtn) {
-        speedBtn.textContent = "1x";
-        speedBtn.onclick = () => {
-          sIdx = (sIdx + 1) % speeds.length;
-          m.playbackRate = speeds[sIdx];
-          speedBtn.textContent = speeds[sIdx] + "x";
-        };
-      }
-      if (playBtn) {
-        playBtn.textContent = "⏸";
-        playBtn.onclick = () => { if (m.paused) m.play(); else m.pause(); };
-      }
-      if (seekEl) {
-        seekEl.value = 0;
-        seekEl.oninput = () => {
-          const seekMax = Number(seekEl.max) || 1000; if (m.duration) m.currentTime = (Number(seekEl.value) / seekMax) * m.duration;
-        };
-      }
-      if (timeEl) timeEl.textContent = "0:00 / 0:00";
-      if (fsBtn) {
-        fsBtn.onclick = () => {
-          if (document.fullscreenElement) document.exitFullscreen();
-          else (modal.querySelector(".cinema-stage") || modal).requestFullscreen().catch(() => {});
-        };
-      }
-      m.addEventListener("timeupdate", () => {
-        const seekMax = (seekEl && Number(seekEl.max)) || 1000; if (seekEl && m.duration) seekEl.value = String((m.currentTime / m.duration) * seekMax);
-        if (timeEl) timeEl.textContent = formatCinemaTime(m.currentTime) + " / " + formatCinemaTime(m.duration);
-      });
-      m.addEventListener("pause", () => { if (playBtn) playBtn.textContent = "▶"; });
-    }
     let lastDraw = 0;
+    const stopAmbLoop = () => {
+      if (_ambilightRaf) { cancelAnimationFrame(_ambilightRaf); _ambilightRaf = 0; }
+    };
     const drawAmb = (now) => {
-      if (_cinemaMediaEl !== m) return;
-      if (!m.paused && !m.ended) {
-        if (isVid && _ambilightEnabled && ambCanvas && now - lastDraw >= 250) {
-          lastDraw = now;
-          try { ambCanvas.getContext("2d").drawImage(m, 0, 0, 64, 36); } catch (_) {}
-        }
+      if (_cinemaMediaEl !== m || !_ambilightEnabled || m.paused || m.ended) {
+        _ambilightRaf = 0;
+        return;
+      }
+      if (isVid && ambCanvas && now - lastDraw >= 250) {
+        lastDraw = now;
+        try { ambCanvas.getContext("2d").drawImage(m, 0, 0, 64, 36); } catch (_) {}
+      }
+      _ambilightRaf = requestAnimationFrame(drawAmb);
+    };
+    startAmbLoop = () => {
+      stopAmbLoop();
+      if (isVid && _ambilightEnabled && ambCanvas && _cinemaMediaEl === m && !m.paused && !m.ended) {
         _ambilightRaf = requestAnimationFrame(drawAmb);
       }
     };
-    m.addEventListener("play", () => {
-      if (playBtn) playBtn.textContent = "⏸";
-      if (isVid) _ambilightRaf = requestAnimationFrame(drawAmb);
-    });
-      const drawAmbNow = () => { if (isVid && _ambilightEnabled && ambCanvas) { try { ambCanvas.getContext("2d").drawImage(m, 0, 0, 64, 36); } catch (_) {} } };
-      m.addEventListener("loadeddata", drawAmbNow);
-      m.addEventListener("seeked", drawAmbNow);
-      if (isVid) {
-        m.addEventListener("enterpictureinpicture", () => {
-          if (_ambilightRaf) { cancelAnimationFrame(_ambilightRaf); _ambilightRaf = 0; }
-          if (modal) modal.classList.remove("open");
-        });
-        m.addEventListener("leavepictureinpicture", () => {
-          setTimeout(() => {
-            if (_cinemaMediaEl !== m) return;
-            if (!m.paused && !m.ended) {
-              if (modal) modal.classList.add("open");
-              _ambilightRaf = requestAnimationFrame(drawAmb);
-            } else {
-              stopCinemaMedia(true);
-            }
-          }, 60);
-        });
-      }
+    m.addEventListener("play", startAmbLoop);
+    m.addEventListener("pause", stopAmbLoop);
+    m.addEventListener("ended", stopAmbLoop);
+    const drawAmbNow = () => { if (isVid && _ambilightEnabled && ambCanvas) { try { ambCanvas.getContext("2d").drawImage(m, 0, 0, 64, 36); } catch (_) {} } };
+    m.addEventListener("loadeddata", drawAmbNow);
+    m.addEventListener("seeked", drawAmbNow);
+    if (isVid) {
+      m.addEventListener("enterpictureinpicture", () => {
+        stopAmbLoop();
+        if (modal) modal.classList.remove("open");
+      });
+      m.addEventListener("leavepictureinpicture", () => {
+        setTimeout(() => {
+          if (_cinemaMediaEl !== m) return;
+          if (!m.paused && !m.ended) {
+            if (modal) modal.classList.add("open");
+            startAmbLoop();
+          } else {
+            stopCinemaMedia(true);
+          }
+        }, 60);
+      });
+    }
       if ("mediaSession" in navigator && navigator.mediaSession) {
         try {
           if (typeof window.MediaMetadata === "function") {
