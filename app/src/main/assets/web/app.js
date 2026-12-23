@@ -304,7 +304,7 @@ async function pasteClipboardHere() {
   function sha256Bytes(bytes) {
     return new Sha256().update(bytes).digestHex();
   }
-  async function sha256File(file, onProgress) {
+  async function sha256File(file, onProgress, isCancelled) {
     const CHUNK = 8 * 1024 * 1024;
     const hasher = new Sha256();
     const total = file.size || 0;
@@ -314,8 +314,10 @@ async function pasteClipboardHere() {
     }
     let offset = 0;
     while (offset < total) {
+      if (isCancelled && isCancelled()) throw new Error("__CANCELLED__");
       const end = Math.min(total, offset + CHUNK);
       const ab = await file.slice(offset, end).arrayBuffer();
+      if (isCancelled && isCancelled()) throw new Error("__CANCELLED__");
       hasher.update(new Uint8Array(ab));
       offset = end;
       if (onProgress) onProgress(offset / total);
@@ -858,17 +860,46 @@ if (btnHide) {
   }
   }
 
+  function formatUploadSpeed(bps) {
+    if (!Number.isFinite(bps) || bps <= 0) return "";
+    if (bps >= 1048576) return (bps / 1048576).toFixed(1) + " MB/s";
+    return Math.max(1, Math.round(bps / 1024)) + " KB/s";
+  }
+
+  function formatUploadEta(sec) {
+    if (!Number.isFinite(sec) || sec <= 0) return "";
+    const s = Math.ceil(sec);
+    if (s >= 60) return Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s";
+    return s + "s";
+  }
+
   async function uploadFiles(fileList) {
     if (!state.trusted || !fileList || !fileList.length) return;
     const prog = document.getElementById("upload-progress");
     const statusTxt = document.getElementById("upload-status-text");
     const fill = document.getElementById("upload-fill");
+    const cancelBtn = document.getElementById("btn-upload-cancel");
     prog.style.display = "block";
     let ok = 0;
     let failed = 0;
+    let cancelled = false;
+    let activeXhr = null;
+
+    if (cancelBtn) {
+      cancelBtn.textContent = t("cancel") || "Cancel";
+      cancelBtn.disabled = false;
+      cancelBtn.onclick = () => {
+        cancelled = true;
+        cancelBtn.disabled = true;
+        if (activeXhr) {
+          try { activeXhr.abort(); } catch (_) {}
+        }
+      };
+    }
 
     try {
       for (let i = 0; i < fileList.length; i++) {
+        if (cancelled) break;
         const f = fileList[i];
         try {
           statusTxt.textContent = `${f.name} (${i + 1}/${fileList.length})...`;
@@ -879,27 +910,54 @@ if (btnHide) {
             const lbl = t("web_hashing", { pct: p });
             const hashText = lbl && lbl !== "web_hashing" ? lbl : `SHA-256 ${p}%`;
             statusTxt.textContent = `${f.name} (${i + 1}/${fileList.length}) • ${hashText}`;
-          });
+          }, () => cancelled);
 
+          if (cancelled) break;
           statusTxt.textContent = `${f.name} (${i + 1}/${fileList.length})`;
           const verified = await new Promise((resolve, reject) => {
             const xhr = new XMLHttpRequest();
+            activeXhr = xhr;
+            let lastTs = performance.now();
+            let lastLoaded = 0;
+            let lastUiTs = 0;
+            let emaBps = 0;
             xhr.open("POST", `/upload?dir=${encodeURIComponent(state.relDir)}&name=${encodeURIComponent(f.name)}`);
             xhr.setRequestHeader("X-AirShare-Req", "1");
             if (sha) xhr.setRequestHeader("X-AirShare-SHA256", sha);
             xhr.upload.onprogress = (ev) => {
               if (ev.lengthComputable && ev.total > 0) {
-                fill.style.width = (20 + Math.round((ev.loaded / ev.total) * 80)) + "%";
+                const frac = ev.loaded / ev.total;
+                const pct = Math.round(frac * 100);
+                fill.style.width = (20 + Math.round(frac * 80)) + "%";
+                const now = performance.now();
+                const dt = (now - lastTs) / 1000;
+                if (dt >= 0.15) {
+                  const instBps = (ev.loaded - lastLoaded) / dt;
+                  emaBps = emaBps > 0 ? (emaBps * 0.65 + instBps * 0.35) : instBps;
+                  lastTs = now;
+                  lastLoaded = ev.loaded;
+                }
+                if (now - lastUiTs >= 150 || ev.loaded >= ev.total) {
+                  lastUiTs = now;
+                  const spd = formatUploadSpeed(emaBps);
+                  const eta = (emaBps > 0 && ev.loaded < ev.total) ? formatUploadEta((ev.total - ev.loaded) / emaBps) : "";
+                  let info = `${f.name} (${i + 1}/${fileList.length}) • ${pct}%`;
+                  if (spd) info += ` • ${spd}`;
+                  if (eta) info += ` • ~${eta}`;
+                  statusTxt.textContent = info;
+                }
               }
             };
             xhr.onload = () => {
+              activeXhr = null;
               if (xhr.status >= 200 && xhr.status < 300) {
                 resolve(xhr.getResponseHeader("X-Verified-SHA256") || "");
               } else {
                 reject(new Error(xhr.responseText || ("HTTP " + xhr.status)));
               }
             };
-            xhr.onerror = () => reject(new Error("Upload failed"));
+            xhr.onerror = () => { activeXhr = null; reject(new Error("Upload failed")); };
+            xhr.onabort = () => { activeXhr = null; reject(new Error("__CANCELLED__")); };
             xhr.send(f);
           });
 
@@ -908,23 +966,34 @@ if (btnHide) {
           }
           ok++;
         } catch (err) {
+          if (cancelled || (err && err.message === "__CANCELLED__")) {
+            cancelled = true;
+            break;
+          }
           failed++;
           console.warn("upload failed", f && f.name, err);
           toast(`${f.name}: ${(err && err.message) || t("web_upload_err") || "Upload error"}`);
         }
       }
     } finally {
+      activeXhr = null;
+      if (cancelBtn) {
+        cancelBtn.onclick = null;
+        cancelBtn.disabled = false;
+      }
       prog.style.display = "none";
       fill.style.width = "0%";
     }
 
-    if (failed > 0) {
+    if (cancelled) {
+      toast(t("web_upload_cancelled") || "Upload cancelled");
+    } else if (failed > 0) {
       const partial = t("web_upload_partial", { ok, failed });
       toast(partial && partial !== "web_upload_partial" ? partial : `Uploaded: ${ok}, failed: ${failed}`);
     } else if (ok > 0) {
       toast(t("uploaded", { file: ok + " file(s)" }));
     }
-    loadFiles();
+    if (ok > 0 || !cancelled) loadFiles();
   }
 
   let inputModalCb = null;

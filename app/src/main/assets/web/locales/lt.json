@@ -189,5 +189,6 @@
   "web_ql_loading": "Kraunama…",
   "web_ql_too_large": "Failas didesnis nei 512 KB — atsisiųskite, kad peržiūrėtumėte visą.",
   "web_ql_error": "Nepavyko peržiūrėti failo.",
-  "help_hotspot_tip": "Saugumo patarimas: viešame ar bendrame Wi-Fi tinkle (viešbutyje, kavinėje, laive) saugiausias ryšys yra įjungti telefono Wi-Fi prieigos tašką (Hotspot) ir prijungti kompiuterį tiesiogiai prie jo. Taip srautas šifruojamas per WPA2/WPA3, o tinkle nėra pašalinių."
+  "help_hotspot_tip": "Saugumo patarimas: viešame ar bendrame Wi-Fi tinkle (viešbutyje, kavinėje, laive) saugiausias ryšys yra įjungti telefono Wi-Fi prieigos tašką (Hotspot) ir prijungti kompiuterį tiesiogiai prie jo. Taip srautas šifruojamas per WPA2/WPA3, o tinkle nėra pašalinių.",
+  "web_upload_cancelled": "Įkėlimas atšauktas"
 }

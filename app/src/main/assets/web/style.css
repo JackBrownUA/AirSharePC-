@@ -313,6 +313,9 @@ body.light .header-drop-hint {
 }
 
 .upload-progress { display: none; margin-top: 12px; text-align: left; }
+.upload-progress-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.upload-cancel-btn { padding: 4px 11px; font-size: 12px; min-height: 28px; color: #fca5a5; border-color: rgba(248, 113, 113, 0.35); flex-shrink: 0; }
+body.light .upload-cancel-btn { color: #dc2626; border-color: rgba(220, 38, 38, 0.32); }
 .progress-track { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.14); overflow: hidden; margin-top: 6px; }
 .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #2563eb); transition: width 0.2s ease; }
 
