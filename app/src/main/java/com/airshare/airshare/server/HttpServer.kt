@@ -822,7 +822,7 @@ class HttpServer(
         } else {
             val scanned = dir.listFiles()?.mapNotNull { f ->
                 val n = f.name
-                if (FileOps.isInternalHidden(n) || n.startsWith(".")) null
+                if (FileOps.isInternalHidden(n)) null
                 else DirEntryMeta(f, f.isDirectory, f.lastModified())
             } ?: emptyList()
             if (dirListCache.size > 64) dirListCache.clear()
@@ -830,8 +830,11 @@ class HttpServer(
             scanned
         }
 
-        val visibleEntries = if (showHidden || hiddenSet.isEmpty()) allEntries else allEntries.filter { entry ->
-            val relItem = if (relDir.isEmpty()) entry.file.name else "$relDir/${entry.file.name}"
+        val visibleEntries = if (showHidden) allEntries else allEntries.filter { entry ->
+            val n = entry.file.name
+            if (n.startsWith(".")) return@filter false
+            if (hiddenSet.isEmpty()) return@filter true
+            val relItem = if (relDir.isEmpty()) n else "$relDir/$n"
             !AccessPolicy.isHiddenPath(toRootRel(prefix, relItem), hiddenSet)
         }
 
@@ -944,7 +947,7 @@ class HttpServer(
                     return
                 }
                 val (ok, msg) = FileOps.renameItem(active, oldPath, newName, showHidden = showHidden)
-                if (ok) { FileOps.invalidateRecentCache(); invalidateDirListCache(); val prefix = activePrefix(active); val oldFile = File(active, oldPath); val newFile = File(oldFile.parentFile ?: active, msg); val oldRel = AccessPolicy.relativePath(active, oldFile); val newRel = AccessPolicy.relativePath(active, newFile); if (!oldRel.isNullOrBlank() && !newRel.isNullOrBlank()) { val oldRootRel = toRootRel(prefix, oldRel); val newRootRel = toRootRel(prefix, newRel); store.renameEntryPrefix(oldRootRel, newRootRel); FileOps.notifyMediaScanner(context, listOf(oldFile.absolutePath, newFile.absolutePath)) } }; sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
+                if (ok) { mediaLibrary.invalidateCache(); FileOps.invalidateRecentCache(); invalidateDirListCache(); val prefix = activePrefix(active); val oldFile = File(active, oldPath); val newFile = File(oldFile.parentFile ?: active, msg); val oldRel = AccessPolicy.relativePath(active, oldFile); val newRel = AccessPolicy.relativePath(active, newFile); if (!oldRel.isNullOrBlank() && !newRel.isNullOrBlank()) { val oldRootRel = toRootRel(prefix, oldRel); val newRootRel = toRootRel(prefix, newRel); store.renameEntryPrefix(oldRootRel, newRootRel); FileOps.notifyMediaScanner(context, listOf(oldFile.absolutePath, newFile.absolutePath)) } }; sendJson(out, if (ok) 200 else 400, JSONObject().put("ok", ok).put("msg", msg))
             }
             "move", "copy" -> {
                 val storage = if (useRoot) root else active

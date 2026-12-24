@@ -16,8 +16,9 @@ for (let i = fnStart; i < src.length; i++) {
 if (end === -1) throw new Error("End of sha256File not found");
 
 const sandbox = { Uint8Array, Uint32Array, Promise, setTimeout, Math, module: { exports: {} } };
-vm.runInNewContext(src.slice(start, end) + "\nmodule.exports = { Sha256, sha256Bytes, sha256File };", sandbox);
-const { Sha256, sha256Bytes, sha256File } = sandbox.module.exports;
+vm.runInNewContext(src.slice(start, end) + "\nmodule.exports = { Sha256, sha256File };", sandbox);
+const { Sha256, sha256File } = sandbox.module.exports;
+const sha256Bytes = (bytes) => new Sha256().update(bytes).digestHex();
 
 function assertEq(label, actual, expected) {
   if (actual !== expected) throw new Error(`${label}: expected ${expected}, got ${actual}`);
