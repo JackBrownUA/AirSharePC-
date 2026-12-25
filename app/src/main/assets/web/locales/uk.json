@@ -83,7 +83,6 @@
   "toast_bad_pin": "Невірний PIN з {ip}",
   "toast_connected": "Підключено: {dev} ({ip})",
   "uploaded": "Завантажено",
-  "waiting_pc": "Очікування підключення з ПК",
   "web_all_albums": "Усі фото та відео",
   "web_ambilight": "✨ Ambilight",
   "web_auth_prompt_sub": "Підтвердьте підключення на телефоні:",

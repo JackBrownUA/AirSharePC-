@@ -491,6 +491,7 @@
     let dragVel = 0;
     let dragging = false;
     let moved = false;
+    let userInteracted = false;
     let suppressClickUntil = 0;
 
     function syncVisualOn(isOn) {
@@ -565,6 +566,7 @@
       activeId = e.pointerId;
       dragging = true;
       moved = false;
+      userInteracted = true;
       startClientX = e.clientX;
       lastClientX = e.clientX;
       lastMoveTs = performance.now();
@@ -602,8 +604,12 @@
 
     function finishPointer(e, cancelled) {
       if (!dragging || (e && e.pointerId !== activeId)) return;
+      const pid = activeId;
       dragging = false;
       activeId = null;
+      if (pid != null) {
+        try { wrap.releasePointerCapture(pid); } catch (_) {}
+      }
       suppressClickUntil = performance.now() + 360;
       let nextChecked = input.checked;
       if (!cancelled) {
@@ -629,6 +635,7 @@
 
     wrap.addEventListener("pointerup", function (e) { finishPointer(e, false); });
     wrap.addEventListener("pointercancel", function (e) { finishPointer(e, true); });
+    wrap.addEventListener("lostpointercapture", function (e) { finishPointer(e, true); });
 
     input.addEventListener("change", function () {
       if (dragging) return;
@@ -637,15 +644,16 @@
       wake();
     });
 
-    // Sync initial state after app.js/login.js sets input.checked
-    setTimeout(function () {
-      if (!dragging) {
+    function syncInitial() {
+      if (!dragging && !userInteracted) {
         xSpring.at = input.checked ? TRAVEL : 0;
         xSpring.to = xSpring.at;
         syncVisualOn(input.checked);
         applyFrame();
       }
-    }, 60);
+    }
+    requestAnimationFrame(syncInitial);
+    setTimeout(syncInitial, 60);
     applyFrame();
   }
 

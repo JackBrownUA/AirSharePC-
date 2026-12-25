@@ -83,7 +83,6 @@
   "toast_bad_pin": "PIN incorrecto desde {ip}",
   "toast_connected": "Conectado: {dev} ({ip})",
   "uploaded": "Subido",
-  "waiting_pc": "Esperando conexión desde el PC",
   "web_all_albums": "Todas las fotos y vídeos",
   "web_ambilight": "✨ Ambilight",
   "web_auth_prompt_sub": "Confirma en tu teléfono para continuar:",

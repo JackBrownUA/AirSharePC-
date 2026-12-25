@@ -429,10 +429,11 @@ object SecurityManager {
 
     fun getChallengeStatus(cid: String, ip: String): String = synchronized(lock) {
         val ch = challenges[cid] ?: return "expired"
-        if (ch.ip != ip || (System.currentTimeMillis() - ch.createdMs) > CHALLENGE_TTL_MS) {
+        if ((System.currentTimeMillis() - ch.createdMs) > CHALLENGE_TTL_MS) {
             challenges.remove(cid)
             return "expired"
         }
+        if (ch.ip != ip) return "expired"
         ch.status
     }
 

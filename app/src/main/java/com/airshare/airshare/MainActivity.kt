@@ -767,7 +767,6 @@ startActivity(fallback)
                             progress = transferProgress,
                             history = history,
                             noActiveText = t("no_active_transfers"),
-                            waitingText = t("waiting_pc"),
                             onClick = { showTransfersModal = true },
                         )
 

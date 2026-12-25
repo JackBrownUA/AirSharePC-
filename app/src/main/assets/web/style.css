@@ -138,6 +138,18 @@ body.light .ios-slider {
 .ios-switch.is-liquid .ios-slider::before {
   display: none;
 }
+.ios-switch.is-liquid:not(.is-on) .ios-slider {
+  background: rgba(148, 163, 184, 0.36);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+body.light .ios-switch.is-liquid:not(.is-on) .ios-slider {
+  background: rgba(148, 163, 184, 0.44);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.16);
+}
+.ios-switch.is-liquid.is-on .ios-slider {
+  background: linear-gradient(135deg, #22c55e, #10b981);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14), 0 0 10px rgba(34, 197, 94, 0.25);
+}
 .ios-switch.is-liquid .ios-thumb {
   position: absolute;
   left: 3px;

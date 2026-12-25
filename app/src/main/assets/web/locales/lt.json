@@ -83,7 +83,6 @@
   "toast_bad_pin": "Neteisingas PIN iš {ip}",
   "toast_connected": "Prisijungė: {dev} ({ip})",
   "uploaded": "Įkelta",
-  "waiting_pc": "Laukiama kompiuterio prisijungimo",
   "web_all_albums": "Visos nuotraukos ir vaizdo įrašai",
   "web_ambilight": "✨ Ambilight",
   "web_auth_prompt_sub": "Patvirtinkite telefone, kad tęstumėte:",
