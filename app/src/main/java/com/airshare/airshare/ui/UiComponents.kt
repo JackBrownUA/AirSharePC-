@@ -31,12 +31,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.ButtonDefaults
@@ -98,7 +99,9 @@ import android.os.Build
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -353,22 +356,64 @@ fun RadarHeroCard(
     )
     } else null
     val ringPath = remember { Path() }
-    
+    var cardPressed by remember { mutableStateOf(false) }
+    val cardScale by animateFloatAsState(
+        targetValue = if (cardPressed) 1.018f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "radarCardScale",
+    )
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp)),
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    cardPressed = true
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.none { it.pressed }) break
+                        }
+                    } finally {
+                        cardPressed = false
+                    }
+                }
+            }
+            .clip(RoundedCornerShape(27.dp)),
         shape = RoundedCornerShape(24.dp),
-        color = palette.radarBg,
+        color = palette.radarBg.copy(alpha = 0.76f),
         border = BorderStroke(
-            1.dp,
-            Brush.verticalGradient(listOf(palette.highlightBorder, palette.cardBorder)),
+            1.25.dp,
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (cardPressed) 0.34f else 0.24f),
+                    palette.highlightBorder.copy(alpha = 0.75f),
+                    palette.cardBorder.copy(alpha = 0.65f),
+                ),
+            ),
         ),
-        shadowElevation = 14.dp,
+        shadowElevation = 20.dp,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = if (cardPressed) 0.09f else 0.06f),
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.14f),
+                        ),
+                    ),
+                )
                 .clipToBounds(),
         ) {
 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -531,90 +576,152 @@ fun RecentTransfersCard(
     waitingText: String,
     onClick: () -> Unit,
 ) {
+    var cardPressed by remember { mutableStateOf(false) }
+    val cardScale by animateFloatAsState(
+        targetValue = if (cardPressed) 1.018f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "recentCardScale",
+    )
+    val glassSheen = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = if (cardPressed) 0.09f else 0.06f),
+            Color.Transparent,
+            Color.Black.copy(alpha = 0.14f),
+        ),
+    )
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    cardPressed = true
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.none { it.pressed }) break
+                        }
+                    } finally {
+                        cardPressed = false
+                    }
+                }
+            }
+            .clip(RoundedCornerShape(22.dp))
             .clickable { onClick() },
-        shape = RoundedCornerShape(20.dp),
-        color = palette.cardBg,
+        shape = RoundedCornerShape(22.dp),
+        color = palette.cardBg.copy(alpha = 0.74f),
         border = BorderStroke(
-            1.dp,
-            Brush.verticalGradient(listOf(palette.highlightBorder, palette.cardBorder)),
+            1.25.dp,
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (cardPressed) 0.34f else 0.24f),
+                    palette.highlightBorder.copy(alpha = 0.75f),
+                    palette.cardBorder.copy(alpha = 0.65f),
+                ),
+            ),
         ),
-        shadowElevation = 10.dp,
+        shadowElevation = 16.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            fun parseEntry(entry: String): Triple<String, String, String> {
-                val parts = entry.split("•", limit = 2)
-                val title = parts[0].trim()
-                val meta = if (parts.size > 1) parts[1].trim() else ""
-                val lower = title.lowercase()
-                val badge = when {
-                    lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".7z") || lower.endsWith(".tar") || lower.endsWith(".gz") -> "ZIP"
-                    lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".heic") -> "IMG"
-                    entry.contains("↑") || lower.startsWith("up:") || meta.contains("upload", ignoreCase = true) -> "UP"
-                    entry.contains("↓") || lower.startsWith("dl:") || meta.contains("download", ignoreCase = true) -> "DL"
+        if (!progress.active && history.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(glassSheen)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = noActiveText,
+                    color = palette.subtext.copy(alpha = 0.48f),
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(glassSheen)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top),
+            ) {
+                fun parseEntry(entry: String): Triple<String, String, String> {
+                    val parts = entry.split("•", limit = 2)
+                    val title = parts[0].trim()
+                    val meta = if (parts.size > 1) parts[1].trim() else ""
+                    val lower = title.lowercase()
+                    val badge = when {
+                        lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".7z") || lower.endsWith(".tar") || lower.endsWith(".gz") -> "ZIP"
+                        lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".heic") -> "IMG"
+                        entry.contains("↑") || lower.startsWith("up:") || meta.contains("upload", ignoreCase = true) -> "UP"
+                        entry.contains("↓") || lower.startsWith("dl:") || meta.contains("download", ignoreCase = true) -> "DL"
+                        else -> "FILE"
+                    }
+                    return Triple(badge, title, meta)
+                }
+
+                val firstParsed = if (history.isNotEmpty()) parseEntry(history[0]) else null
+                val row1Badge = when {
+                    progress.active && progress.direction == "upload" -> "UP"
+                    progress.active -> "DL"
+                    firstParsed != null -> firstParsed.first
                     else -> "FILE"
                 }
-                return Triple(badge, title, meta)
-            }
+                val row1Title = when {
+                    progress.active -> progress.filename
+                    firstParsed != null -> firstParsed.second
+                    else -> noActiveText
+                }
+                val row1Ratio = when {
+                    progress.active && progress.totalBytes > 0L ->
+                        (progress.transferredBytes.toFloat() / progress.totalBytes.toFloat()).coerceIn(0f, 1f)
+                    history.isNotEmpty() -> 1f
+                    else -> 0f
+                }
+                val row1Pct = when {
+                    progress.active -> "${(row1Ratio * 100).toInt()}%"
+                    history.isNotEmpty() -> "100%"
+                    else -> "—"
+                }
+                val row1Sub = when {
+                    progress.active -> "${SettingsStore.formatSize(progress.transferredBytes)} / ${SettingsStore.formatSize(progress.totalBytes)}"
+                    firstParsed != null -> firstParsed.third
+                    else -> waitingText
+                }
 
-            val firstParsed = if (history.isNotEmpty()) parseEntry(history[0]) else null
-            val row1Badge = when {
-                progress.active && progress.direction == "upload" -> "UP"
-                progress.active -> "DL"
-                firstParsed != null -> firstParsed.first
-                else -> "ZIP"
-            }
-            val row1Title = when {
-                progress.active -> progress.filename
-                firstParsed != null -> firstParsed.second
-                else -> noActiveText
-            }
-            val row1Ratio = when {
-                progress.active && progress.totalBytes > 0L ->
-                    (progress.transferredBytes.toFloat() / progress.totalBytes.toFloat()).coerceIn(0f, 1f)
-                history.isNotEmpty() -> 1f
-                else -> 0f
-            }
-            val row1Pct = when {
-                progress.active -> "${(row1Ratio * 100).toInt()}%"
-                history.isNotEmpty() -> "100%"
-                else -> "—"
-            }
-            val row1Sub = when {
-                progress.active -> "${SettingsStore.formatSize(progress.transferredBytes)} / ${SettingsStore.formatSize(progress.totalBytes)}"
-                firstParsed != null -> firstParsed.third
-                else -> waitingText
-            }
-
-            TransferBadgeRow(
-                badgeText = row1Badge,
-                badgeColor = palette.amber,
-                title = row1Title,
-                pctText = row1Pct,
-                subText = row1Sub,
-                ratio = row1Ratio,
-                palette = palette,
-            )
-
-            if (history.size > 1) {
-                val (badge2, title2, meta2) = parseEntry(history[1])
                 TransferBadgeRow(
-                    badgeText = badge2,
-                    badgeColor = palette.blue,
-                    title = title2,
-                    pctText = "100%",
-                    subText = meta2,
-                    ratio = 1f,
+                    badgeText = row1Badge,
+                    badgeColor = palette.amber,
+                    title = row1Title,
+                    pctText = row1Pct,
+                    subText = row1Sub,
+                    ratio = row1Ratio,
                     palette = palette,
                 )
+
+                if (history.size > 1) {
+                    val (badge2, title2, meta2) = parseEntry(history[1])
+                    TransferBadgeRow(
+                        badgeText = badge2,
+                        badgeColor = palette.blue,
+                        title = title2,
+                        pctText = "100%",
+                        subText = meta2,
+                        ratio = 1f,
+                        palette = palette,
+                    )
+                }
             }
         }
     }
@@ -714,10 +821,10 @@ fun OriginalBottomNav(
     onSettings: () -> Unit,
 ) {
     val tabs = listOf(
-        Triple(Icons.Default.SwapVert, transferLabel, onTransfer),
-        Triple(Icons.Default.Folder, filesLabel, onFiles),
-        Triple(Icons.Default.Devices, devicesLabel, onDevices),
-        Triple(Icons.Default.Settings, settingsLabel, onSettings),
+        Triple(Icons.Rounded.SwapVert, transferLabel, onTransfer),
+        Triple(Icons.Rounded.Folder, filesLabel, onFiles),
+        Triple(Icons.Rounded.Devices, devicesLabel, onDevices),
+        Triple(Icons.Rounded.Settings, settingsLabel, onSettings),
     )
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -729,14 +836,20 @@ fun OriginalBottomNav(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(60.dp),
-        shape = RoundedCornerShape(30.dp),
-        color = palette.cardBg,
+            .height(66.dp),
+        shape = RoundedCornerShape(33.dp),
+        color = palette.cardBg.copy(alpha = 0.84f),
         border = BorderStroke(
-            1.dp,
-            Brush.verticalGradient(listOf(palette.highlightBorder, palette.cardBorder)),
+            1.2.dp,
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.24f),
+                    palette.highlightBorder.copy(alpha = 0.78f),
+                    palette.cardBorder.copy(alpha = 0.65f),
+                ),
+            ),
         ),
-        shadowElevation = 16.dp,
+        shadowElevation = 18.dp,
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -935,15 +1048,21 @@ fun OriginalBottomNav(
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = if (active) palette.blue else palette.subtext,
-                            modifier = Modifier.size(if (active && isDragging) 20.dp else 18.dp),
+                            tint = if (active) palette.blue else palette.text.copy(alpha = 0.80f),
+                            modifier = Modifier.size(
+                                when {
+                                    active && isDragging -> 26.dp
+                                    active -> 25.dp
+                                    else -> 23.dp
+                                },
+                            ),
                         )
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = label,
-                            color = if (active) palette.blue else palette.subtext,
-                            fontSize = 10.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) palette.blue else palette.text.copy(alpha = 0.74f),
+                            fontSize = 10.5.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

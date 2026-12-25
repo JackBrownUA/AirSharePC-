@@ -453,11 +453,212 @@
     }
   }
 
+  function bindLiquidSwitch(wrap) {
+    if (!wrap || wrap._liquidSwitchBound) return;
+    const input = wrap.querySelector('input[type="checkbox"]');
+    const slider = wrap.querySelector(".ios-slider");
+    if (!input || !slider) return;
+    wrap._liquidSwitchBound = true;
+    if (reducedMotion) return;
+
+    wrap.classList.add("is-liquid");
+    const thumb = document.createElement("span");
+    thumb.className = "ios-thumb";
+    const lens = document.createElement("span");
+    lens.className = "ios-thumb-lens";
+    const fill = document.createElement("span");
+    fill.className = "ios-thumb-fill";
+    const rim = document.createElement("span");
+    rim.className = "ios-thumb-rim";
+    thumb.appendChild(lens);
+    thumb.appendChild(fill);
+    thumb.appendChild(rim);
+    slider.appendChild(thumb);
+
+    const TRAVEL = 16; // 46px track - 6px pad - 24px thumb
+    const xSpring = makeSpring(input.checked ? TRAVEL : 0);
+    const pressSpring = makeSpring(0);
+    const glassSpring = makeSpring(0);
+    const stretchSpring = makeSpring(0);
+
+    let rafId = 0;
+    let lastTs = 0;
+    let activeId = null;
+    let startClientX = 0;
+    let startPosX = 0;
+    let lastClientX = 0;
+    let lastMoveTs = 0;
+    let dragVel = 0;
+    let dragging = false;
+    let moved = false;
+    let suppressClickUntil = 0;
+
+    function syncVisualOn(isOn) {
+      wrap.classList.toggle("is-on", !!isOn);
+    }
+    syncVisualOn(input.checked);
+
+    function applyFrame() {
+      const grow = 1 + 0.44 * pressSpring.at;
+      const e = Math.max(-0.12, Math.min(0.26, stretchSpring.at));
+      const sx = grow * (1 + e);
+      const sy = grow / (1 + e);
+      thumb.style.transform =
+        "translate3d(" + xSpring.at.toFixed(2) + "px, 0, 0) scale(" + sx.toFixed(4) + ", " + sy.toFixed(4) + ")";
+      const g = Math.max(0, Math.min(1, glassSpring.at));
+      fill.style.opacity = (1 - g * 0.90).toFixed(3);
+      lens.style.opacity = (g * 0.88).toFixed(3);
+      rim.style.opacity = g.toFixed(3);
+    }
+
+    function stepSwitchSpring(s, stiffness, damping, dtSec) {
+      const force = (s.to - s.at) * stiffness;
+      s.vel += force * dtSec;
+      s.vel *= Math.exp(-damping * dtSec);
+      s.at += s.vel * dtSec;
+      if (Math.abs(s.to - s.at) < 0.003 && Math.abs(s.vel) < 0.01) {
+        s.at = s.to;
+        s.vel = 0;
+        return false;
+      }
+      return true;
+    }
+
+    function tick(ts) {
+      rafId = 0;
+      const dtSec = lastTs ? Math.min(0.033, Math.max(0.004, (ts - lastTs) / 1000)) : 0.016;
+      lastTs = ts;
+      let moving = false;
+      if (!dragging) {
+        moving = stepSwitchSpring(xSpring, 380, 22, dtSec) || moving;
+      }
+      moving = stepSwitchSpring(pressSpring, 420, 24, dtSec) || moving;
+      moving = stepSwitchSpring(glassSpring, 360, 24, dtSec) || moving;
+      moving = stepSwitchSpring(stretchSpring, 320, 20, dtSec) || moving;
+      applyFrame();
+      if (moving || dragging) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        lastTs = 0;
+      }
+    }
+
+    function wake() {
+      if (!rafId) rafId = requestAnimationFrame(tick);
+    }
+
+    function rubberBand(raw) {
+      if (raw < 0) return -6 * Math.tanh(-raw / 14);
+      if (raw > TRAVEL) return TRAVEL + 6 * Math.tanh((raw - TRAVEL) / 14);
+      return raw;
+    }
+
+    wrap.addEventListener("click", function (e) {
+      if (performance.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+
+    wrap.addEventListener("pointerdown", function (e) {
+      if (e.button && e.button !== 0) return;
+      activeId = e.pointerId;
+      dragging = true;
+      moved = false;
+      startClientX = e.clientX;
+      lastClientX = e.clientX;
+      lastMoveTs = performance.now();
+      startPosX = xSpring.at;
+      dragVel = 0;
+      xSpring.vel = 0;
+      pressSpring.to = 1;
+      glassSpring.to = 1;
+      stretchSpring.to = 0.06;
+      try { wrap.setPointerCapture(e.pointerId); } catch (_) {}
+      wake();
+    });
+
+    wrap.addEventListener("pointermove", function (e) {
+      if (!dragging || e.pointerId !== activeId) return;
+      const now = performance.now();
+      const dt = Math.max(4, now - lastMoveTs);
+      const dxTotal = e.clientX - startClientX;
+      const dxStep = e.clientX - lastClientX;
+      if (Math.abs(dxTotal) > 4) moved = true;
+      dragVel = (dxStep / dt) * 1000; // px/s
+      lastClientX = e.clientX;
+      lastMoveTs = now;
+
+      const nextX = rubberBand(startPosX + dxTotal);
+      xSpring.at = nextX;
+      xSpring.to = nextX;
+      syncVisualOn(nextX >= TRAVEL * 0.5);
+
+      const speedStretch = Math.min(0.24, Math.abs(dragVel) * 0.00055);
+      const edgeStretch = (startPosX + dxTotal < 0 || startPosX + dxTotal > TRAVEL) ? 0.12 : 0;
+      stretchSpring.to = Math.min(0.25, 0.04 + speedStretch + edgeStretch);
+      wake();
+    });
+
+    function finishPointer(e, cancelled) {
+      if (!dragging || (e && e.pointerId !== activeId)) return;
+      dragging = false;
+      activeId = null;
+      suppressClickUntil = performance.now() + 360;
+      let nextChecked = input.checked;
+      if (!cancelled) {
+        if (moved) {
+          const projected = xSpring.at + dragVel * 0.045;
+          nextChecked = projected >= TRAVEL * 0.5;
+        } else {
+          nextChecked = !input.checked;
+        }
+      }
+      xSpring.vel = Math.max(-420, Math.min(420, dragVel * 0.6));
+      xSpring.to = nextChecked ? TRAVEL : 0;
+      pressSpring.to = 0;
+      glassSpring.to = 0;
+      stretchSpring.to = 0;
+      syncVisualOn(nextChecked);
+      if (input.checked !== nextChecked) {
+        input.checked = nextChecked;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      wake();
+    }
+
+    wrap.addEventListener("pointerup", function (e) { finishPointer(e, false); });
+    wrap.addEventListener("pointercancel", function (e) { finishPointer(e, true); });
+
+    input.addEventListener("change", function () {
+      if (dragging) return;
+      xSpring.to = input.checked ? TRAVEL : 0;
+      syncVisualOn(input.checked);
+      wake();
+    });
+
+    // Sync initial state after app.js/login.js sets input.checked
+    setTimeout(function () {
+      if (!dragging) {
+        xSpring.at = input.checked ? TRAVEL : 0;
+        xSpring.to = xSpring.at;
+        syncVisualOn(input.checked);
+        applyFrame();
+      }
+    }, 60);
+    applyFrame();
+  }
+
+  function initLiquidSwitches(root) {
+    (root || document).querySelectorAll(".ios-switch").forEach(bindLiquidSwitch);
+  }
+
   function boot() {
     injectLiquidGlassFilter();
     initAppleButtons();
     watchDynamicButtons();
     initLiquidTabs();
+    initLiquidSwitches();
   }
 
   if (document.readyState === "loading") {
