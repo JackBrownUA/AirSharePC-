@@ -44,7 +44,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -52,11 +51,9 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -97,11 +94,13 @@ import com.airshare.airshare.ui.AppSplashOverlay
 import com.airshare.airshare.ui.AppleTactileButton
 import com.airshare.airshare.ui.AuthChallengeModal
 import com.airshare.airshare.ui.DrawerMenuRowItem
+import com.airshare.airshare.ui.LiquidGlassFolderSelector
 import com.airshare.airshare.ui.OriginalBottomNav
 import com.airshare.airshare.ui.OriginalHeader
 import com.airshare.airshare.ui.OriginalModalDialog
 import com.airshare.airshare.ui.RadarHeroCard
 import com.airshare.airshare.ui.RecentTransfersCard
+import com.airshare.airshare.ui.TactileGlassPill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -849,88 +848,123 @@ startActivity(fallback)
             }
 
             if (showFilesModal) {
-                OriginalModalDialog(
-                    palette = palette,
-                    title = t("folders_title"),
-                    onDismiss = { showFilesModal = false },
-                    buttons = { TextButton(onClick = { showFilesModal = false }) { Text(t("close"), color = palette.blue) } },
-                ) {
-                    Text(t("folders_subtitle"), fontSize = 12.5.sp, color = palette.subtext)
+                val folders = remember(lang) {
                     listOf(
                         Triple("downloads", t("folder_dl_title"), t("folder_dl_desc")),
                         Triple("camera", t("folder_cam_title"), t("folder_cam_desc")),
                         Triple("documents", t("folder_doc_title"), t("folder_doc_desc")),
                         Triple("all", t("folder_all_title"), t("folder_all_desc")),
-                    ).forEach { (key, title, desc) ->
-                        val selected = activeFolder == key
-                        Surface(
+                    )
+                }
+                OriginalModalDialog(
+                    palette = palette,
+                    title = t("folders_title"),
+                    onDismiss = { showFilesModal = false },
+                    buttons = {
+                        TactileGlassPill(
+                            onClick = { showFilesModal = false },
+                            palette = palette,
+                            accentColor = palette.blue,
+                            cornerRadiusDp = 16,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(13.dp))
-                                .clickable {
-                                    if (key == "all" && activeFolder != "all") {
-                                        showFilesModal = false
-                                        showAllStorageWarn = true
-                                    } else {
-                                        store.activeFolderKey = key
-                                        AppState.setActiveFolder(key)
-                                        showFilesModal = false
-                                    }
-                                },
-                            shape = RoundedCornerShape(13.dp),
-                            color = if (selected) palette.pillActive else palette.drawerCard,
-                            border = BorderStroke(1.dp, if (selected) palette.green else palette.cardBorder),
-                            shadowElevation = if (selected) 6.dp else 2.dp,
+                                .weight(1f)
+                                .height(42.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    Icons.Default.Folder,
-                                    contentDescription = null,
-                                    tint = if (selected) palette.green else palette.subtext,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(title, color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                                    Text(desc, color = palette.subtext, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
+                            Text(
+                                text = t("close"),
+                                color = palette.blue,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                    }
+                    },
+                ) {
+                    Text(t("folders_subtitle"), fontSize = 12.5.sp, color = palette.subtext)
+                    LiquidGlassFolderSelector(
+                        folders = folders,
+                        selectedKey = activeFolder,
+                        palette = palette,
+                        onSelect = { key ->
+                            if (key == "all" && activeFolder != "all") {
+                                showFilesModal = false
+                                showAllStorageWarn = true
+                            } else {
+                                store.activeFolderKey = key
+                                AppState.setActiveFolder(key)
+                                showFilesModal = false
+                            }
+                        },
+                    )
                 }
             }
 
             if (showDevicesModal) {
-                val ver = devicesVer; val ips = remember(ver, showDevicesModal) { store.recentIps }
+                val ver = devicesVer
+                val ips = remember(ver, showDevicesModal, serverRunning) {
+                    if (!serverRunning) {
+                        emptyList()
+                    } else {
+                        val activeIps = SecurityManager.getActiveSessionIps()
+                        val disconnectedIps = SecurityManager.getDisconnectedIps()
+                        val visibleIps = activeIps + disconnectedIps
+                        val fromRecent = store.recentIps.filter { entry ->
+                            entry.substringAfterLast("•").trim() in visibleIps
+                        }
+                        val seen = fromRecent.map { it.substringAfterLast("•").trim() }.toSet()
+                        val extra = visibleIps.filterNot { it in seen }
+                        fromRecent + extra
+                    }
+                }
                 OriginalModalDialog(
                     palette = palette,
                     title = t("devices_title"),
                     onDismiss = { showDevicesModal = false },
-                    buttons = { TextButton(onClick = { showDevicesModal = false }) { Text(t("close"), color = palette.blue) } },
+                    buttons = {
+                        TactileGlassPill(
+                            onClick = { showDevicesModal = false },
+                            palette = palette,
+                            accentColor = palette.blue,
+                            cornerRadiusDp = 16,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp),
+                        ) {
+                            Text(
+                                text = t("close"),
+                                color = palette.blue,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
                 ) {
                     Text(t("devices_subtitle"), fontSize = 12.5.sp, color = palette.subtext)
                     if (ips.isEmpty()) {
                         Text(t("no_devices_yet"), fontSize = 12.5.sp, color = palette.subtext)
                     } else {
-                        ips.forEach { entry -> val cleanIp = entry.substringAfterLast("•").trim()
+                        ips.forEach { entry ->
+                            val cleanIp = entry.substringAfterLast("•").trim()
                             val isTrusted = remember(ver, cleanIp) { SecurityManager.isIpTrusted(cleanIp) }
                             val isDisc = remember(ver, cleanIp) { SecurityManager.isIpDisconnected(cleanIp) }
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = palette.drawerCard,
                                 border = BorderStroke(1.dp, palette.cardBorder),
-                                shadowElevation = 4.dp,
+                                shadowElevation = 0.dp,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(Modifier.padding(10.dp)) {
+                                Column(Modifier.padding(11.dp)) {
                                     Text(entry, color = palette.text, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                                    Spacer(Modifier.height(5.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        FilterChip(
-                                            selected = isTrusted,
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        TactileGlassPill(
                                             onClick = {
                                                 val devIds = SecurityManager.getDeviceIdsForIp(cleanIp)
                                                 SecurityManager.setIpTrusted(cleanIp, !isTrusted)
@@ -941,9 +975,24 @@ startActivity(fallback)
                                                 }
                                                 AppState.bumpDevices()
                                             },
-                                            label = { Text(if (isTrusted) t("btn_trust") else t("btn_guest"), fontSize = 11.sp) },
-                                        )
-                                        OutlinedButton(
+                                            palette = palette,
+                                            accentColor = if (isTrusted) palette.green else palette.blue,
+                                            selected = isTrusted,
+                                            cornerRadiusDp = 14,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(38.dp),
+                                        ) {
+                                            Text(
+                                                text = if (isTrusted) t("btn_trust") else t("btn_guest"),
+                                                color = if (isTrusted) palette.green else palette.blue,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        TactileGlassPill(
                                             onClick = {
                                                 val deviceIds = SecurityManager.getDeviceIdsForIp(cleanIp)
                                                 SecurityManager.setIpDisconnected(cleanIp, !isDisc)
@@ -952,11 +1001,25 @@ startActivity(fallback)
                                                     scope.launch(Dispatchers.IO) {
                                                         com.airshare.airshare.server.HttpServer.closeSocketsForIp(cleanIp)
                                                     }
-                                                }                
+                                                }
                                                 AppState.bumpDevices()
                                             },
+                                            palette = palette,
+                                            accentColor = if (isDisc) palette.green else palette.red,
+                                            selected = isDisc,
+                                            cornerRadiusDp = 14,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(38.dp),
                                         ) {
-                                            Text(if (isDisc) t("btn_allow_dev") else t("btn_disconnect_dev"), fontSize = 11.sp)
+                                            Text(
+                                                text = if (isDisc) t("btn_allow_dev") else t("btn_disconnect_dev"),
+                                                color = if (isDisc) palette.green else palette.red,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
                                     }
                                 }

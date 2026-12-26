@@ -133,4 +133,31 @@ class Audit2FixesTest {
             SecurityManager.resetAll()
         }
     }
+
+    @Test
+    fun getActiveSessionIps_tracksActiveAndDisconnectedAndClearsOnReset() {
+        SecurityManager.resetAll()
+        try {
+            assertTrue(SecurityManager.getActiveSessionIps().isEmpty())
+            assertTrue(SecurityManager.getDisconnectedIps().isEmpty())
+
+            val tok1 = SecurityManager.createSessionToken("192.168.1.10", "84920173", trusted = true)
+            SecurityManager.createSessionToken("192.168.1.20", "84920173", trusted = false)
+            assertEquals(setOf("192.168.1.10", "192.168.1.20"), SecurityManager.getActiveSessionIps())
+
+            SecurityManager.removeSession(tok1)
+            assertEquals(setOf("192.168.1.20"), SecurityManager.getActiveSessionIps())
+
+            SecurityManager.setIpDisconnected("192.168.1.20", true)
+            assertTrue(SecurityManager.getActiveSessionIps().isEmpty())
+            assertEquals(setOf("192.168.1.20"), SecurityManager.getDisconnectedIps())
+
+            SecurityManager.removeAllSessions()
+            assertTrue(SecurityManager.getActiveSessionIps().isEmpty())
+            SecurityManager.resetAll()
+            assertTrue(SecurityManager.getDisconnectedIps().isEmpty())
+        } finally {
+            SecurityManager.resetAll()
+        }
+    }
 }

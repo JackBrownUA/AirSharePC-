@@ -1157,7 +1157,7 @@ fun DrawerMenuRowItem(
 }
 
 @Composable
-private fun TactileGlassPill(
+fun TactileGlassPill(
     onClick: () -> Unit,
     palette: AirSharePalette,
     modifier: Modifier = Modifier,
@@ -1723,6 +1723,361 @@ private fun LiquidGlassPairsSelector(
                                 scaleY = textScale
                             },
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LiquidGlassFolderSelector(
+    folders: List<Triple<String, String, String>>,
+    selectedKey: String,
+    palette: AirSharePalette,
+    onSelect: (String) -> Unit,
+) {
+    if (folders.isEmpty()) return
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val isLight = remember(palette.bg) { palette.bg.luminance() > 0.5f }
+
+    val itemHeightDp = 58.dp
+    val gapDp = 8.dp
+    val innerPadDp = 5.dp
+    val totalInnerHeightDp = itemHeightDp * folders.size + gapDp * (folders.size - 1)
+    val totalOuterHeightDp = totalInnerHeightDp + innerPadDp * 2
+
+    var isDragging by remember(folders) { mutableStateOf(false) }
+    var dragY by remember(folders) { mutableFloatStateOf(0f) }
+    var dragVelocity by remember(folders) { mutableFloatStateOf(0f) }
+    var hoveredIndex by remember(folders) { mutableIntStateOf(-1) }
+    var pillSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val glassShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                RuntimeShader(
+                    """
+                    uniform shader content;
+                    uniform float2 size;
+                    uniform float intensity;
+                    half4 main(float2 coord) {
+                        float2 uv = coord / max(size, float2(1.0, 1.0));
+                        float2 p = (uv - 0.5) * 2.0;
+                        float edge = smoothstep(0.52, 1.0, max(abs(p.x), abs(p.y)));
+                        float2 bend = p * edge * (4.8 * intensity);
+                        half r = content.eval(coord - bend * 1.15).r;
+                        half g = content.eval(coord - bend).g;
+                        half b = content.eval(coord - bend * 0.85).b;
+                        half a = content.eval(coord - bend).a;
+                        return half4(r, g, b, a);
+                    }
+                    """.trimIndent()
+                )
+            } catch (_: Throwable) {
+                null
+            }
+        } else null
+    }
+    val cachedGlassEffect = remember(glassShader, pillSize, isDragging) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && glassShader != null && pillSize.width > 1 && pillSize.height > 1) {
+            try {
+                glassShader.setFloatUniform("size", pillSize.width.toFloat(), pillSize.height.toFloat())
+                glassShader.setFloatUniform("intensity", if (isDragging) 1.4f else 0.7f)
+                AndroidRenderEffect.createRuntimeShaderEffect(glassShader, "content").asComposeRenderEffect()
+            } catch (_: Throwable) {
+                null
+            }
+        } else null
+    }
+
+    val pressSpring by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "folderGlassPress",
+    )
+
+    val containerBorder = remember(palette, isLight) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (isLight) 0.80f else 0.22f),
+                palette.cardBorder.copy(alpha = 0.65f),
+            ),
+        )
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(totalOuterHeightDp),
+        shape = RoundedCornerShape(20.dp),
+        color = palette.drawerCard.copy(alpha = if (isLight) 0.72f else 0.54f),
+        border = BorderStroke(1.2.dp, containerBorder),
+        shadowElevation = 0.dp,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadDp),
+        ) {
+            val itemHeightPx = with(density) { itemHeightDp.toPx() }
+            val gapPx = with(density) { gapDp.toPx() }
+            val slotStepPx = (itemHeightPx + gapPx).coerceAtLeast(1f)
+            val cancelMarginPx = with(density) { 48.dp.toPx() }
+
+            val targetY = (hoveredIndex.coerceIn(0, folders.lastIndex)) * slotStepPx
+            val springY by animateFloatAsState(
+                targetValue = if (isDragging) dragY else targetY,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "folderGlassY",
+            )
+            val currentY = if (isDragging) dragY else springY
+            val stretch = if (isDragging) (1f + abs(dragVelocity).coerceAtMost(44f) * 0.0036f) else 1f
+            val dragScale = 1f + 0.035f * pressSpring
+
+            // Resting translucent glass rows
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(gapDp),
+            ) {
+                folders.forEachIndexed { idx, (key, _, _) ->
+                    val isSelected = selectedKey == key
+                    val hovered = isDragging && idx == hoveredIndex
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(itemHeightDp),
+                        shape = RoundedCornerShape(15.dp),
+                        color = when {
+                            hovered -> palette.green.copy(alpha = 0.12f)
+                            isSelected -> palette.green.copy(alpha = if (isLight) 0.18f else 0.24f)
+                            else -> palette.drawerCard.copy(alpha = if (isLight) 0.65f else 0.45f)
+                        },
+                        border = BorderStroke(
+                            if (isSelected) 1.25.dp else 1.dp,
+                            if (isSelected) {
+                                palette.green.copy(alpha = if (isLight) 0.85f else 0.72f)
+                            } else {
+                                palette.cardBorder.copy(alpha = 0.65f)
+                            },
+                        ),
+                        shadowElevation = 0.dp,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = if (isLight) 0.42f else 0.10f),
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = if (isLight) 0.03f else 0.14f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+                }
+            }
+
+            // Sliding volumetric green Liquid Glass lens under the finger
+            if (pressSpring > 0.01f && hoveredIndex >= 0) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(0, currentY.roundToInt()) }
+                        .fillMaxWidth()
+                        .height(itemHeightDp)
+                        .onSizeChanged { pillSize = it }
+                        .graphicsLayer {
+                            alpha = pressSpring.coerceIn(0f, 1f)
+                            scaleX = dragScale / stretch
+                            scaleY = dragScale * stretch
+                            if (cachedGlassEffect != null) {
+                                renderEffect = cachedGlassEffect
+                            }
+                        }
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    palette.green.copy(alpha = 0.94f),
+                                    palette.green.copy(alpha = 0.78f),
+                                ),
+                            ),
+                        )
+                        .drawWithContent {
+                            drawContent()
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.12f),
+                                        Color.White.copy(alpha = 0.82f),
+                                        Color.White.copy(alpha = 0.12f),
+                                    ),
+                                ),
+                                start = Offset(size.height * 0.28f, 1.dp.toPx()),
+                                end = Offset(size.width - size.height * 0.28f, 1.dp.toPx()),
+                                strokeWidth = 1.2.dp.toPx(),
+                            )
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.26f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(size.width * 0.5f, size.height * 0.35f),
+                                    radius = size.width * 0.65f,
+                                ),
+                            )
+                        },
+                )
+            }
+
+            // Vertical swipe / tap gesture overlay + folder labels (triggers strictly on release)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(folders, itemHeightPx, gapPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val maxTop = (folders.size - 1) * slotStepPx
+                            fun indexForY(py: Float): Int =
+                                ((py / slotStepPx).toInt()).coerceIn(0, folders.lastIndex)
+                            fun dampedTop(py: Float): Float {
+                                val raw = py - itemHeightPx * 0.5f
+                                return when {
+                                    raw < 0f -> (16f * tanh((raw / 56f).toDouble())).toFloat()
+                                    raw > maxTop -> maxTop + (16f * tanh(((raw - maxTop) / 56f).toDouble())).toFloat()
+                                    else -> raw
+                                }
+                            }
+
+                            val startX = down.position.x
+                            val startY = down.position.y
+                            val slideThresholdPx = 6.dp.toPx()
+                            var sliding = false
+                            var lastY = startY
+                            var currentIdx = indexForY(startY)
+                            hoveredIndex = currentIdx
+                            dragY = currentIdx * slotStepPx
+                            dragVelocity = 0f
+                            isDragging = true
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        val px = change.position.x
+                                        val cancelled = change.isConsumed ||
+                                            abs(px - startX) > cancelMarginPx ||
+                                            px < -cancelMarginPx ||
+                                            px > size.width + cancelMarginPx
+                                        val finalIdx = indexForY(change.position.y)
+                                        isDragging = false
+                                        dragVelocity = 0f
+                                        if (!cancelled) {
+                                            hoveredIndex = finalIdx
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            currentOnSelect(folders[finalIdx].first)
+                                        }
+                                        break
+                                    }
+                                    change.consume()
+                                    val py = change.position.y
+                                    if (!sliding && abs(py - startY) > slideThresholdPx) {
+                                        sliding = true
+                                    }
+                                    if (sliding) {
+                                        dragVelocity = py - lastY
+                                        dragY = dampedTop(py)
+                                    } else {
+                                        dragVelocity = 0f
+                                        dragY = currentIdx * slotStepPx
+                                    }
+                                    lastY = py
+                                    val nextIdx = indexForY(py)
+                                    if (nextIdx != currentIdx) {
+                                        currentIdx = nextIdx
+                                        hoveredIndex = nextIdx
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+                            } finally {
+                                isDragging = false
+                                dragVelocity = 0f
+                            }
+                        }
+                    },
+                verticalArrangement = Arrangement.spacedBy(gapDp),
+            ) {
+                folders.forEachIndexed { idx, (key, title, desc) ->
+                    val isSelected = selectedKey == key
+                    val hovered = isDragging && idx == hoveredIndex
+                    val contentScale by animateFloatAsState(
+                        targetValue = if (hovered) 1.025f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                        label = "folderItemScale",
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(itemHeightDp)
+                            .semantics(mergeDescendants = true) {
+                                role = Role.RadioButton
+                                selected = isSelected
+                                onClick(label = title) {
+                                    currentOnSelect(key)
+                                    true
+                                }
+                            }
+                            .graphicsLayer {
+                                scaleX = contentScale
+                                scaleY = contentScale
+                            }
+                            .padding(horizontal = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Folder,
+                            contentDescription = null,
+                            tint = when {
+                                hovered -> Color.White
+                                isSelected -> palette.green
+                                else -> palette.subtext
+                            },
+                            modifier = Modifier.size(21.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                color = if (hovered) Color.White else palette.text,
+                                fontWeight = if (isSelected || hovered) FontWeight.Bold else FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = desc,
+                                color = if (hovered) Color.White.copy(alpha = 0.88f) else palette.subtext,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }

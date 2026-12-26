@@ -367,6 +367,16 @@ object SecurityManager {
         loginNonces.clear()
     }
 
+    fun getActiveSessionIps(): Set<String> = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        sessions.entries.removeIf { now - it.value.createdMs > SESSION_TTL_MS }
+        sessions.values.map { it.ip }.toSet()
+    }
+
+    fun getDisconnectedIps(): Set<String> = synchronized(lock) {
+        disconnectedIps.toSet()
+    }
+
     fun cleanupExpired() = synchronized(lock) { val now = System.currentTimeMillis(); sessions.entries.removeIf { now - it.value.createdMs > SESSION_TTL_MS }; challenges.entries.removeIf { now - it.value.createdMs > CHALLENGE_TTL_MS }; loginNonces.entries.removeIf { now - it.value.createdMs > LOGIN_NONCE_TTL_MS } }
 
     fun createLoginNonce(ip: String): String = synchronized(lock) {
