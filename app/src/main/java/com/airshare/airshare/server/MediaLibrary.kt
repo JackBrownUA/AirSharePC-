@@ -403,7 +403,7 @@ pruneThumbCacheIfNeeded(force = true)
                                 (frame.width * scale).toInt().coerceAtLeast(1),
                                 (frame.height * scale).toInt().coerceAtLeast(1),
                                 true,
-                            ).also { frame.recycle() }
+                            ).also { if (it !== frame) frame.recycle() }
                         } else {
                             frame
                         }

@@ -367,31 +367,42 @@ fun RadarHeroCard(
         label = "radarCardScale",
     )
 
-    val isLight = palette.bg.luminance() > 0.5f
-    val radarBorderTop = Color.White.copy(
-        alpha = when {
-            isLight && cardPressed -> 0.95f
-            isLight -> 0.80f
-            cardPressed -> 0.34f
-            else -> 0.24f
-        },
-    )
-    val radarSheen = if (isLight) {
+    val isLight = remember(palette.bg) { palette.bg.luminance() > 0.5f }
+    val radarBorderBrush = remember(palette, isLight, cardPressed) {
+        val top = Color.White.copy(
+            alpha = when {
+                isLight && cardPressed -> 0.95f
+                isLight -> 0.80f
+                cardPressed -> 0.34f
+                else -> 0.24f
+            },
+        )
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = if (cardPressed) 0.62f else 0.45f),
-                Color.White.copy(alpha = 0.10f),
-                Color(0xFF94A3B8).copy(alpha = 0.08f),
+                top,
+                palette.highlightBorder.copy(alpha = 0.75f),
+                palette.cardBorder.copy(alpha = 0.65f),
             ),
         )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (cardPressed) 0.09f else 0.06f),
-                Color.Transparent,
-                Color.Black.copy(alpha = 0.14f),
-            ),
-        )
+    }
+    val radarSheen = remember(isLight, cardPressed) {
+        if (isLight) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (cardPressed) 0.62f else 0.45f),
+                    Color.White.copy(alpha = 0.10f),
+                    Color(0xFF94A3B8).copy(alpha = 0.08f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (cardPressed) 0.09f else 0.06f),
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.14f),
+                ),
+            )
+        }
     }
 
     Surface(
@@ -418,16 +429,7 @@ fun RadarHeroCard(
             .clip(RoundedCornerShape(24.dp)),
         shape = RoundedCornerShape(24.dp),
         color = palette.radarBg.copy(alpha = if (isLight) 0.84f else 0.76f),
-        border = BorderStroke(
-            1.25.dp,
-            Brush.verticalGradient(
-                listOf(
-                    radarBorderTop,
-                    palette.highlightBorder.copy(alpha = 0.75f),
-                    palette.cardBorder.copy(alpha = 0.65f),
-                ),
-            ),
-        ),
+        border = BorderStroke(1.25.dp, radarBorderBrush),
         shadowElevation = 20.dp,
     ) {
         Box(
@@ -604,31 +606,42 @@ fun RecentTransfersCard(
         ),
         label = "recentCardScale",
     )
-    val isLight = palette.bg.luminance() > 0.5f
-    val glassBorderTop = Color.White.copy(
-        alpha = when {
-            isLight && cardPressed -> 0.95f
-            isLight -> 0.80f
-            cardPressed -> 0.34f
-            else -> 0.24f
-        },
-    )
-    val glassSheen = if (isLight) {
+    val isLight = remember(palette.bg) { palette.bg.luminance() > 0.5f }
+    val glassBorderBrush = remember(palette, isLight, cardPressed) {
+        val top = Color.White.copy(
+            alpha = when {
+                isLight && cardPressed -> 0.95f
+                isLight -> 0.80f
+                cardPressed -> 0.34f
+                else -> 0.24f
+            },
+        )
         Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = if (cardPressed) 0.62f else 0.45f),
-                Color.White.copy(alpha = 0.10f),
-                Color(0xFF94A3B8).copy(alpha = 0.08f),
+                top,
+                palette.highlightBorder.copy(alpha = 0.75f),
+                palette.cardBorder.copy(alpha = 0.65f),
             ),
         )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (cardPressed) 0.09f else 0.06f),
-                Color.Transparent,
-                Color.Black.copy(alpha = 0.14f),
-            ),
-        )
+    }
+    val glassSheen = remember(isLight, cardPressed) {
+        if (isLight) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (cardPressed) 0.62f else 0.45f),
+                    Color.White.copy(alpha = 0.10f),
+                    Color(0xFF94A3B8).copy(alpha = 0.08f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (cardPressed) 0.09f else 0.06f),
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.14f),
+                ),
+            )
+        }
     }
 
     Surface(
@@ -656,16 +669,7 @@ fun RecentTransfersCard(
             .clickable { onClick() },
         shape = RoundedCornerShape(22.dp),
         color = palette.cardBg.copy(alpha = if (isLight) 0.84f else 0.74f),
-        border = BorderStroke(
-            1.25.dp,
-            Brush.verticalGradient(
-                listOf(
-                    glassBorderTop,
-                    palette.highlightBorder.copy(alpha = 0.75f),
-                    palette.cardBorder.copy(alpha = 0.65f),
-                ),
-            ),
-        ),
+        border = BorderStroke(1.25.dp, glassBorderBrush),
         shadowElevation = 16.dp,
     ) {
         if (!progress.active && history.isEmpty()) {

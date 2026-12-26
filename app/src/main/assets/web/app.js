@@ -655,7 +655,7 @@ if (btnHide) {
       const p = document.createElement("button");
       p.className = "album-pill" + (state.galleryAlbum === alb.name ? " active" : "") + (alb.hidden ? " album-hidden" : "");
       p.type = "button";
-      p.innerHTML = `<span>${esc(alb.name)} (${alb.count})</span>`;
+      p.innerHTML = `<span>${esc(alb.name)} (${Number(alb.count) || 0})</span>`;
       p.addEventListener("click", () => { state.galleryAlbum = alb.name; loadGallery(true); });
 
       if (state.trusted) {
