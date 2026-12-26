@@ -23,6 +23,15 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            val dbgKs = file("debug.keystore")
+            if (dbgKs.exists()) {
+                storeFile = dbgKs
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         create("release") {
             val ksPath = System.getenv("KEYSTORE_PATH")
             if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {

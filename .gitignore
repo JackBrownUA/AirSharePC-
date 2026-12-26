@@ -4,4 +4,5 @@ app/build/
 .idea/
 local.properties
 *.keystore
+!app/debug.keystore
 *.jks
