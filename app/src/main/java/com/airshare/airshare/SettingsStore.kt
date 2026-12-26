@@ -179,7 +179,12 @@ class SettingsStore(private val context: Context) {
                         return@synchronized snapLocked.pin
                     }
                     val dec = decryptPin(encLocked)
-                    if (!dec.isNullOrBlank() && !isWeakPin(dec)) {
+                    if (!dec.isNullOrBlank()) {
+                        if (isWeakPin(dec)) {
+                            val fresh = generatePin()
+                            savePin(fresh)
+                            return@synchronized fresh
+                        }
                         cachedPin = PinCache(encLocked, dec)
                         return@synchronized dec
                     }

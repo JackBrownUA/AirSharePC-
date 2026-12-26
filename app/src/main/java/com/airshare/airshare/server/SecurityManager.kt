@@ -347,7 +347,10 @@ object SecurityManager {
         if (s.ip == ip) return s
         if (isValidDeviceId(deviceId) && s.deviceId.isNotBlank() && constantTimeEquals(s.deviceId, deviceId)) {
             val cleanIp = normalizeIp(ip)
-            if (cleanIp !in disconnectedIps && deviceId !in disconnectedDeviceIds) {
+            val sameSubnet = s.ip.count { it == '.' } == 3 &&
+                cleanIp.count { it == '.' } == 3 &&
+                s.ip.substringBeforeLast('.') == cleanIp.substringBeforeLast('.')
+            if (sameSubnet && cleanIp !in disconnectedIps && deviceId !in disconnectedDeviceIds) {
                 s.ip = cleanIp
                 return s
             }
@@ -370,6 +373,11 @@ object SecurityManager {
         val now = System.currentTimeMillis()
         val cleanIp = normalizeIp(ip)
         loginNonces.entries.removeIf { now - it.value.createdMs > LOGIN_NONCE_TTL_MS }
+        loginNonces.entries
+            .filter { it.value.ip == cleanIp }
+            .map { it.key }
+            .dropLast(7)
+            .forEach { loginNonces.remove(it) }
         while (loginNonces.size >= 128) {
             val firstKey = loginNonces.keys.firstOrNull() ?: break
             loginNonces.remove(firstKey)

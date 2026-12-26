@@ -40,12 +40,9 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -182,6 +179,15 @@ fun AppleTactileButton(
             }
             .clip(RoundedCornerShape(25.dp))
             .background(containerColor)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.22f),
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.16f),
+                    ),
+                ),
+            )
             .drawWithContent {
                 drawContent()
                 // 0.5dp top specular highlight rim (Apple tactile detail)
@@ -1150,6 +1156,150 @@ fun DrawerMenuRowItem(
 }
 
 @Composable
+private fun TactileGlassPill(
+    onClick: () -> Unit,
+    palette: AirSharePalette,
+    modifier: Modifier = Modifier,
+    accentColor: Color? = null,
+    selected: Boolean = false,
+    cornerRadiusDp: Int = 18,
+    content: @Composable () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val currentOnClick by rememberUpdatedState(onClick)
+    var pressed by remember { mutableStateOf(false) }
+    var touchPos by remember { mutableStateOf(Offset.Zero) }
+    val pressSpring by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "glassPillPress",
+    )
+    val isLight = remember(palette.bg) { palette.bg.luminance() > 0.5f }
+    val shape = remember(cornerRadiusDp) { RoundedCornerShape(cornerRadiusDp.dp) }
+    val fillColor = remember(palette, accentColor, selected, isLight) {
+        when {
+            accentColor != null && selected -> accentColor.copy(alpha = if (isLight) 0.20f else 0.26f)
+            accentColor != null -> accentColor.copy(alpha = if (isLight) 0.12f else 0.16f)
+            else -> palette.drawerCard.copy(alpha = if (isLight) 0.82f else 0.72f)
+        }
+    }
+    val borderBrush = remember(palette, accentColor, selected, isLight, pressed) {
+        val topAlpha = when {
+            accentColor != null && (selected || pressed) -> 0.92f
+            accentColor != null -> 0.55f
+            isLight -> 0.78f
+            pressed -> 0.40f
+            else -> 0.24f
+        }
+        val topColor = if (accentColor != null && (selected || pressed)) {
+            accentColor.copy(alpha = topAlpha)
+        } else {
+            Color.White.copy(alpha = topAlpha)
+        }
+        val bottomColor = if (accentColor != null && selected) {
+            accentColor.copy(alpha = 0.55f)
+        } else {
+            palette.cardBorder.copy(alpha = 0.70f)
+        }
+        Brush.verticalGradient(listOf(topColor, bottomColor))
+    }
+    val sheenBrush = remember(isLight, pressed) {
+        if (isLight) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (pressed) 0.65f else 0.45f),
+                    Color.Transparent,
+                    Color(0xFF94A3B8).copy(alpha = 0.08f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (pressed) 0.14f else 0.08f),
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.14f),
+                ),
+            )
+        }
+    }
+    val scale = 1f + 0.038f * pressSpring
+
+    Surface(
+        modifier = modifier
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                onClick {
+                    currentOnClick()
+                    true
+                }
+            }
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    touchPos = down.position
+                    pressed = true
+                    var cancelled = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null || !change.pressed) {
+                            if (change != null) {
+                                val pos = change.position
+                                if (pos.x < -24f || pos.y < -24f || pos.x > size.width + 24f || pos.y > size.height + 24f) {
+                                    cancelled = true
+                                }
+                            }
+                            break
+                        }
+                        touchPos = change.position
+                    }
+                    pressed = false
+                    if (!cancelled) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        currentOnClick()
+                    }
+                }
+            },
+        shape = shape,
+        color = fillColor,
+        border = BorderStroke(if (selected) 1.4.dp else 1.1.dp, borderBrush),
+        shadowElevation = if (selected || pressed) 10.dp else 4.dp,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(sheenBrush)
+                .drawWithContent {
+                    drawContent()
+                    if (pressSpring > 0.01f && size.width > 0f && size.height > 0f) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.22f * pressSpring),
+                                    Color.Transparent,
+                                ),
+                                center = touchPos,
+                                radius = maxOf(size.width, size.height) * 0.85f,
+                            ),
+                        )
+                    }
+                }
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
 fun OriginalModalDialog(
     palette: AirSharePalette,
     title: String,
@@ -1158,6 +1308,46 @@ fun OriginalModalDialog(
     buttons: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val enterScale = remember { Animatable(0.93f) }
+    LaunchedEffect(Unit) {
+        enterScale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
+    }
+    val isLight = remember(palette.bg) { palette.bg.luminance() > 0.5f }
+    val modalBorder = remember(palette, isLight) {
+        Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (isLight) 0.85f else 0.26f),
+                palette.highlightBorder.copy(alpha = 0.78f),
+                palette.cardBorder.copy(alpha = 0.68f),
+            ),
+        )
+    }
+    val modalSheen = remember(isLight) {
+        if (isLight) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.52f),
+                    Color.White.copy(alpha = 0.08f),
+                    Color(0xFF94A3B8).copy(alpha = 0.08f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.08f),
+                    Color.Transparent,
+                    Color.Black.copy(alpha = 0.16f),
+                ),
+            )
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1167,38 +1357,351 @@ fun OriginalModalDialog(
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(vertical = 12.dp)
-                .fillMaxWidth(if (compact) 0.84f else 0.90f)
-                .widthIn(max = if (compact) 330.dp else 400.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = palette.modalBg,
+                .fillMaxWidth(if (compact) 0.85f else 0.91f)
+                .widthIn(max = if (compact) 334.dp else 408.dp)
+                .graphicsLayer {
+                    scaleX = enterScale.value
+                    scaleY = enterScale.value
+                },
+            shape = RoundedCornerShape(28.dp),
+            color = palette.modalBg.copy(alpha = if (isLight) 0.90f else 0.84f),
             contentColor = palette.text,
-            border = BorderStroke(
-                1.dp,
-                Brush.verticalGradient(listOf(palette.highlightBorder, palette.cardBorder)),
-            ),
-            shadowElevation = 22.dp,
+            border = BorderStroke(1.25.dp, modalBorder),
+            shadowElevation = 28.dp,
         ) {
             Column(
                 modifier = Modifier
-                    .padding(horizontal = 18.dp, vertical = 16.dp)
+                    .background(modalSheen)
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = title,
                     color = palette.text,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
+                    fontSize = 18.sp,
+                    letterSpacing = (-0.02).sp,
                 )
                 content()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     buttons()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiquidGlassPairsSelector(
+    pairs: List<String>,
+    palette: AirSharePalette,
+    onSelect: (String) -> Unit,
+) {
+    if (pairs.isEmpty()) return
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val isLight = remember(palette.bg) { palette.bg.luminance() > 0.5f }
+
+    var isDragging by remember(pairs) { mutableStateOf(false) }
+    var dragX by remember(pairs) { mutableFloatStateOf(0f) }
+    var dragVelocity by remember(pairs) { mutableFloatStateOf(0f) }
+    var hoveredIndex by remember(pairs) { mutableIntStateOf(-1) }
+    var pillSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val glassShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                RuntimeShader(
+                    """
+                    uniform shader content;
+                    uniform float2 size;
+                    uniform float intensity;
+                    half4 main(float2 coord) {
+                        float2 uv = coord / max(size, float2(1.0, 1.0));
+                        float2 p = (uv - 0.5) * 2.0;
+                        float edge = smoothstep(0.52, 1.0, max(abs(p.x), abs(p.y)));
+                        float2 bend = p * edge * (4.8 * intensity);
+                        half r = content.eval(coord - bend * 1.15).r;
+                        half g = content.eval(coord - bend).g;
+                        half b = content.eval(coord - bend * 0.85).b;
+                        half a = content.eval(coord - bend).a;
+                        return half4(r, g, b, a);
+                    }
+                    """.trimIndent()
+                )
+            } catch (_: Throwable) {
+                null
+            }
+        } else null
+    }
+    val cachedGlassEffect = remember(glassShader, pillSize, isDragging) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && glassShader != null && pillSize.width > 1 && pillSize.height > 1) {
+            try {
+                glassShader.setFloatUniform("size", pillSize.width.toFloat(), pillSize.height.toFloat())
+                glassShader.setFloatUniform("intensity", if (isDragging) 1.4f else 0.7f)
+                AndroidRenderEffect.createRuntimeShaderEffect(glassShader, "content").asComposeRenderEffect()
+            } catch (_: Throwable) {
+                null
+            }
+        } else null
+    }
+
+    val pressSpring by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "pairsGlassPress",
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(68.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = palette.drawerCard.copy(alpha = if (isLight) 0.76f else 0.58f),
+        border = BorderStroke(
+            1.2.dp,
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (isLight) 0.80f else 0.22f),
+                    palette.cardBorder.copy(alpha = 0.65f),
+                ),
+            ),
+        ),
+        shadowElevation = 8.dp,
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(5.dp),
+        ) {
+            val totalWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+            val slotWidthPx = totalWidthPx / pairs.size
+            val slotWidthDp = maxWidth / pairs.size
+            val cancelMarginPx = with(density) { 48.dp.toPx() }
+
+            val targetX = (hoveredIndex.coerceIn(0, pairs.lastIndex)) * slotWidthPx
+            val springX by animateFloatAsState(
+                targetValue = if (isDragging) dragX else targetX,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "pairsGlassX",
+            )
+            val currentX = if (isDragging) dragX else springX
+            val stretch = if (isDragging) (1f + abs(dragVelocity).coerceAtMost(44f) * 0.0036f) else 1f
+            val dragScale = 1f + 0.09f * pressSpring
+
+            // Resting volumetric glass tiles for each pair
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                pairs.forEachIndexed { idx, _ ->
+                    val hovered = isDragging && idx == hoveredIndex
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        shape = RoundedCornerShape(17.dp),
+                        color = palette.blue.copy(
+                            alpha = when {
+                                hovered -> 0.10f
+                                isLight -> 0.16f
+                                else -> 0.22f
+                            },
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (isLight) 0.75f else 0.28f),
+                                    palette.blue.copy(alpha = 0.40f),
+                                ),
+                            ),
+                        ),
+                        shadowElevation = if (hovered) 0.dp else 4.dp,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = if (isLight) 0.45f else 0.12f),
+                                            Color.Transparent,
+                                            Color.Black.copy(alpha = if (isLight) 0.04f else 0.16f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+                }
+            }
+
+            // Sliding Liquid Glass lens pill under the finger
+            if (pressSpring > 0.01f && hoveredIndex >= 0) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(currentX.roundToInt(), 0) }
+                        .width(slotWidthDp)
+                        .fillMaxHeight()
+                        .onSizeChanged { pillSize = it }
+                        .graphicsLayer {
+                            alpha = pressSpring.coerceIn(0f, 1f)
+                            scaleX = dragScale * stretch
+                            scaleY = dragScale / stretch
+                            if (cachedGlassEffect != null) {
+                                renderEffect = cachedGlassEffect
+                            }
+                        }
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    palette.blue.copy(alpha = 0.94f),
+                                    palette.blue.copy(alpha = 0.78f),
+                                ),
+                            ),
+                        )
+                        .drawWithContent {
+                            drawContent()
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.12f),
+                                        Color.White.copy(alpha = 0.82f),
+                                        Color.White.copy(alpha = 0.12f),
+                                    ),
+                                ),
+                                start = Offset(size.height * 0.28f, 1.dp.toPx()),
+                                end = Offset(size.width - size.height * 0.28f, 1.dp.toPx()),
+                                strokeWidth = 1.2.dp.toPx(),
+                            )
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.30f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(size.width * 0.5f, size.height * 0.35f),
+                                    radius = size.width * 0.75f,
+                                ),
+                            )
+                        },
+                )
+            }
+
+            // Touch gesture layer + crisp number labels (triggers on release position)
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(pairs, totalWidthPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val maxLeft = (pairs.size - 1) * slotWidthPx
+                            fun indexForX(px: Float): Int =
+                                ((px / slotWidthPx).toInt()).coerceIn(0, pairs.lastIndex)
+                            fun dampedLeft(px: Float): Float {
+                                val raw = px - slotWidthPx * 0.5f
+                                return when {
+                                    raw < 0f -> (16f * tanh((raw / 56f).toDouble())).toFloat()
+                                    raw > maxLeft -> maxLeft + (16f * tanh(((raw - maxLeft) / 56f).toDouble())).toFloat()
+                                    else -> raw
+                                }
+                            }
+
+                            var lastX = down.position.x
+                            var currentIdx = indexForX(down.position.x)
+                            hoveredIndex = currentIdx
+                            dragX = dampedLeft(down.position.x)
+                            dragVelocity = 0f
+                            isDragging = true
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        val py = change.position.y
+                                        val cancelled = py < -cancelMarginPx || py > size.height + cancelMarginPx
+                                        val finalIdx = indexForX(change.position.x)
+                                        isDragging = false
+                                        dragVelocity = 0f
+                                        if (!cancelled) {
+                                            hoveredIndex = finalIdx
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            currentOnSelect(pairs[finalIdx])
+                                        }
+                                        break
+                                    }
+                                    change.consume()
+                                    val px = change.position.x
+                                    dragVelocity = px - lastX
+                                    lastX = px
+                                    dragX = dampedLeft(px)
+                                    val nextIdx = indexForX(px)
+                                    if (nextIdx != currentIdx) {
+                                        currentIdx = nextIdx
+                                        hoveredIndex = nextIdx
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+                            } finally {
+                                isDragging = false
+                                dragVelocity = 0f
+                            }
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                pairs.forEachIndexed { idx, code ->
+                    val hovered = isDragging && idx == hoveredIndex
+                    val textScale by animateFloatAsState(
+                        targetValue = if (hovered) 1.18f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                        label = "pairNumScale",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                onClick(label = code) {
+                                    currentOnSelect(code)
+                                    true
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = code,
+                            color = if (hovered) Color.White else palette.text,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.5.sp,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = textScale
+                                scaleY = textScale
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -1219,66 +1722,162 @@ fun AuthChallengeModal(
 ) {
     var trustedChoice by remember(challenge.id) { mutableStateOf(challenge.knownTrusted) }
     val isAccessChange = challenge.action == "access_change"
+    val isLight = remember(palette.bg) { palette.bg.luminance() > 0.5f }
 
     OriginalModalDialog(
         palette = palette,
         title = if (isAccessChange) tr("auth_access_title", emptyArray()) else tr("auth_req_title", emptyArray()),
         onDismiss = onCancel,
         buttons = {
-            TextButton(onClick = onCancel) {
-                Text(tr("cancel", emptyArray()), color = palette.subtext)
-            }
-            OutlinedButton(
-                onClick = onDeny,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.red),
+            TactileGlassPill(
+                onClick = onCancel,
+                palette = palette,
+                cornerRadiusDp = 16,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp),
             ) {
-                Text(tr("auth_deny", emptyArray()))
+                Text(
+                    text = tr("cancel", emptyArray()),
+                    color = palette.text.copy(alpha = 0.80f),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TactileGlassPill(
+                onClick = onDeny,
+                palette = palette,
+                accentColor = palette.red,
+                selected = true,
+                cornerRadiusDp = 16,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp),
+            ) {
+                Text(
+                    text = tr("auth_deny", emptyArray()),
+                    color = palette.red,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = if (isAccessChange) Icons.Default.Folder else Icons.Default.Lock,
-                contentDescription = null,
-                tint = palette.blue,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(8.dp)); Column { if (!isAccessChange) { Text("${challenge.device} • ${challenge.ip}", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = palette.text) }
-            Text(
-                text = if (isAccessChange) {
-                    tr("auth_access_sub", arrayOf("ip" to challenge.ip, "folder" to folderName))
-                } else {
-                    tr("auth_req_sub", arrayOf("ip" to challenge.ip))
-                },
-                fontSize = 12.5.sp,
-                color = palette.subtext, ) }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = palette.drawerCard.copy(alpha = if (isLight) 0.72f else 0.56f),
+            border = BorderStroke(
+                1.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (isLight) 0.72f else 0.18f),
+                        palette.cardBorder.copy(alpha = 0.55f),
+                    ),
+                ),
+            ),
+            shadowElevation = 4.dp,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = palette.blue.copy(alpha = if (isLight) 0.16f else 0.22f),
+                    border = BorderStroke(1.dp, palette.blue.copy(alpha = 0.45f)),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isAccessChange) Icons.Default.Folder else Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = palette.blue,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (!isAccessChange) {
+                        Text(
+                            text = "${challenge.device} • ${challenge.ip}",
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = if (isAccessChange) {
+                            tr("auth_access_sub", arrayOf("ip" to challenge.ip, "folder" to folderName))
+                        } else {
+                            tr("auth_req_sub", arrayOf("ip" to challenge.ip))
+                        },
+                        fontSize = 12.5.sp,
+                        color = palette.subtext,
+                    )
+                }
+            }
         }
 
         if (!isAccessChange && !challenge.knownTrusted) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-               Surface(onClick = { trustedChoice = true }, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp), color = if (trustedChoice) palette.green.copy(alpha = 0.22f) else palette.drawerCard, border = BorderStroke(1.2.dp, if (trustedChoice) palette.green else palette.cardBorder)) { Box(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) { Text(tr("auth_trust_full", emptyArray()), color = palette.text, fontSize = 11.5.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
-               Surface(onClick = { trustedChoice = false }, modifier = Modifier.weight(1f).height(50.dp), shape = RoundedCornerShape(14.dp), color = if (!trustedChoice) palette.blue.copy(alpha = 0.22f) else palette.drawerCard, border = BorderStroke(1.2.dp, if (!trustedChoice) palette.blue else palette.cardBorder)) { Box(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp), contentAlignment = Alignment.Center) { Text(tr("auth_trust_guest", emptyArray()), color = palette.text, fontSize = 11.5.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TactileGlassPill(
+                    onClick = { trustedChoice = true },
+                    palette = palette,
+                    accentColor = palette.green,
+                    selected = trustedChoice,
+                    cornerRadiusDp = 18,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp),
+                ) {
+                    Text(
+                        text = tr("auth_trust_full", emptyArray()),
+                        color = if (trustedChoice) palette.text else palette.text.copy(alpha = 0.78f),
+                        fontSize = 12.sp,
+                        fontWeight = if (trustedChoice) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                TactileGlassPill(
+                    onClick = { trustedChoice = false },
+                    palette = palette,
+                    accentColor = palette.blue,
+                    selected = !trustedChoice,
+                    cornerRadiusDp = 18,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp),
+                ) {
+                    Text(
+                        text = tr("auth_trust_guest", emptyArray()),
+                        color = if (!trustedChoice) palette.text else palette.text.copy(alpha = 0.78f),
+                        fontSize = 12.sp,
+                        fontWeight = if (!trustedChoice) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
 
         if (challenge.mode == "pairs") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                challenge.pairs.forEach { code ->
-                    AppleTactileButton(
-                        onClick = { onPairClick(code, trustedChoice) },
-                        containerColor = palette.blue,
-                        contentColor = Color.White,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
-                    ) {
-                        Text(code, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-            }
+            LiquidGlassPairsSelector(
+                pairs = challenge.pairs,
+                palette = palette,
+                onSelect = { code -> onPairClick(code, trustedChoice) },
+            )
         } else {
             if (canUseBiometrics) {
                 AppleTactileButton(
@@ -1287,13 +1886,18 @@ fun AuthChallengeModal(
                     contentColor = Color.White,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .height(56.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Fingerprint, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Default.Fingerprint,
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
                         Text(
                             text = tr("auth_btn_bio", emptyArray()),
+                            fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.02).sp,
                         )
@@ -1301,7 +1905,11 @@ fun AuthChallengeModal(
                 }
             } else {
                 Text(tr("bio_unavailable", emptyArray()), fontSize = 12.sp, color = palette.amber)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { challenge.pairs.forEach { code -> AppleTactileButton(onClick = { onPairClick(code, trustedChoice) }, containerColor = palette.blue, contentColor = Color.White, modifier = Modifier.weight(1f).height(46.dp)) { Text(code, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold) } } }
+                LiquidGlassPairsSelector(
+                    pairs = challenge.pairs,
+                    palette = palette,
+                    onSelect = { code -> onPairClick(code, trustedChoice) },
+                )
             }
         }
     }

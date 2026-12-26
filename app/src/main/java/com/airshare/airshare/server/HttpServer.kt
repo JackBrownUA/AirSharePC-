@@ -1354,6 +1354,9 @@ class HttpServer(
                     .put("inner", ZipBrowser.sanitizeEntryPath(inner) ?: "")
                     .put("items", arr),
             )
+        } catch (e: OutOfMemoryError) {
+            AppLog.w("HttpServer", "zip list OOM", e)
+            sendJson(out, 413, JSONObject().put("error", "Archive too large"))
         } catch (e: Exception) {
             AppLog.w("HttpServer", "zip list failed", e)
             sendJson(out, 400, JSONObject().put("error", "Invalid ZIP archive"))
@@ -1417,6 +1420,7 @@ class HttpServer(
                 val forceAttach = asAttachment || sandboxed
                 val extra = LinkedHashMap<String, String>()
                 extra["Cache-Control"] = "no-store"
+                extra["Accept-Ranges"] = "none"
                 if (sandboxed) extra["Content-Security-Policy"] = "sandbox"
                 if (forceAttach) extra["Content-Disposition"] = SecurityManager.makeContentDisposition(entryName, "attachment")
                 val knownSize = ze.size
@@ -1464,6 +1468,11 @@ class HttpServer(
                     }
                     out.flush()
                 }
+            }
+        } catch (e: OutOfMemoryError) {
+            AppLog.w("HttpServer", "zip entry OOM", e)
+            if (!headersSent) {
+                try { sendText(out, 413, "Payload Too Large", "Archive too large") } catch (_: Exception) {}
             }
         } catch (e: Exception) {
             AppLog.w("HttpServer", "zip entry stream failed", e)
