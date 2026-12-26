@@ -1244,24 +1244,34 @@ private fun TactileGlassPill(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    val slopPx = 18.dp.toPx()
                     touchPos = down.position
                     pressed = true
                     var cancelled = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || !change.pressed) {
-                            if (change != null) {
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null) {
+                                cancelled = true
+                                break
+                            }
+                            if (!change.pressed) {
                                 val pos = change.position
-                                if (pos.x < -24f || pos.y < -24f || pos.x > size.width + 24f || pos.y > size.height + 24f) {
+                                if (change.isConsumed || pos.x < -slopPx || pos.y < -slopPx || pos.x > size.width + slopPx || pos.y > size.height + slopPx) {
                                     cancelled = true
                                 }
+                                break
                             }
-                            break
+                            if (change.isConsumed) {
+                                cancelled = true
+                                break
+                            }
+                            touchPos = change.position
                         }
-                        touchPos = change.position
+                    } finally {
+                        pressed = false
                     }
-                    pressed = false
                     if (!cancelled) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         currentOnClick()
@@ -1623,10 +1633,13 @@ private fun LiquidGlassPairsSelector(
                                 }
                             }
 
-                            var lastX = down.position.x
-                            var currentIdx = indexForX(down.position.x)
+                            val startX = down.position.x
+                            val slideThresholdPx = 6.dp.toPx()
+                            var sliding = false
+                            var lastX = startX
+                            var currentIdx = indexForX(startX)
                             hoveredIndex = currentIdx
-                            dragX = dampedLeft(down.position.x)
+                            dragX = currentIdx * slotWidthPx
                             dragVelocity = 0f
                             isDragging = true
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1637,7 +1650,7 @@ private fun LiquidGlassPairsSelector(
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!change.pressed) {
                                         val py = change.position.y
-                                        val cancelled = py < -cancelMarginPx || py > size.height + cancelMarginPx
+                                        val cancelled = change.isConsumed || py < -cancelMarginPx || py > size.height + cancelMarginPx
                                         val finalIdx = indexForX(change.position.x)
                                         isDragging = false
                                         dragVelocity = 0f
@@ -1650,9 +1663,17 @@ private fun LiquidGlassPairsSelector(
                                     }
                                     change.consume()
                                     val px = change.position.x
-                                    dragVelocity = px - lastX
+                                    if (!sliding && abs(px - startX) > slideThresholdPx) {
+                                        sliding = true
+                                    }
+                                    if (sliding) {
+                                        dragVelocity = px - lastX
+                                        dragX = dampedLeft(px)
+                                    } else {
+                                        dragVelocity = 0f
+                                        dragX = currentIdx * slotWidthPx
+                                    }
                                     lastX = px
-                                    dragX = dampedLeft(px)
                                     val nextIdx = indexForX(px)
                                     if (nextIdx != currentIdx) {
                                         currentIdx = nextIdx
