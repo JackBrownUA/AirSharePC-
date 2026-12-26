@@ -1281,7 +1281,7 @@ private fun TactileGlassPill(
         shape = shape,
         color = fillColor,
         border = BorderStroke(if (selected) 1.4.dp else 1.1.dp, borderBrush),
-        shadowElevation = if (selected || pressed) 10.dp else 4.dp,
+        shadowElevation = 0.dp,
     ) {
         Box(
             modifier = Modifier
@@ -1375,7 +1375,7 @@ fun OriginalModalDialog(
                     scaleY = enterScale.value
                 },
             shape = RoundedCornerShape(28.dp),
-            color = palette.modalBg.copy(alpha = if (isLight) 0.90f else 0.84f),
+            color = palette.modalBg.copy(alpha = if (isLight) 0.97f else 0.96f),
             contentColor = palette.text,
             border = BorderStroke(1.25.dp, modalBorder),
             shadowElevation = 28.dp,
@@ -1489,7 +1489,7 @@ private fun LiquidGlassPairsSelector(
                 ),
             ),
         ),
-        shadowElevation = 8.dp,
+        shadowElevation = 0.dp,
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -1542,7 +1542,7 @@ private fun LiquidGlassPairsSelector(
                                 ),
                             ),
                         ),
-                        shadowElevation = if (hovered) 0.dp else 4.dp,
+                        shadowElevation = 0.dp,
                     ) {
                         Box(
                             modifier = Modifier
@@ -1802,7 +1802,7 @@ fun AuthChallengeModal(
                     ),
                 ),
             ),
-            shadowElevation = 4.dp,
+            shadowElevation = 0.dp,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),

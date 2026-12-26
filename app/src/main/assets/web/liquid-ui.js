@@ -514,12 +514,12 @@
 
     function stepSwitchSpring(s, stiffness, damping, dtSec) {
       const force = (s.to - s.at) * stiffness;
-      s.vel += force * dtSec;
-      s.vel *= Math.exp(-damping * dtSec);
-      s.at += s.vel * dtSec;
-      if (Math.abs(s.to - s.at) < 0.003 && Math.abs(s.vel) < 0.01) {
+      s.v += force * dtSec;
+      s.v *= Math.exp(-damping * dtSec);
+      s.at += s.v * dtSec;
+      if (Math.abs(s.to - s.at) < 0.003 && Math.abs(s.v) < 0.01) {
         s.at = s.to;
-        s.vel = 0;
+        s.v = 0;
         return false;
       }
       return true;
@@ -572,7 +572,7 @@
       lastMoveTs = performance.now();
       startPosX = xSpring.at;
       dragVel = 0;
-      xSpring.vel = 0;
+      xSpring.v = 0;
       pressSpring.to = 1;
       glassSpring.to = 1;
       stretchSpring.to = 0.06;
@@ -620,7 +620,7 @@
           nextChecked = !input.checked;
         }
       }
-      xSpring.vel = Math.max(-420, Math.min(420, dragVel * 0.6));
+      xSpring.v = Math.max(-420, Math.min(420, dragVel * 0.6));
       xSpring.to = nextChecked ? TRAVEL : 0;
       pressSpring.to = 0;
       glassSpring.to = 0;
