@@ -530,7 +530,6 @@ class AirShareForegroundService : Service() {
             boundIp = null
             boundPort = -1
             unregisterLanNetworkCallback()
-            SecurityManager.removeAllSessions()
             SecurityManager.resetAll()
             AppState.setServerRunning(false)
             AppState.bumpDevices()

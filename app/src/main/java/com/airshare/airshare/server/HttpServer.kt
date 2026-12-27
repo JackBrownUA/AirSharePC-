@@ -446,6 +446,7 @@ class HttpServer(
             }
             if (method == "POST" && path == "/logout") {
                 SecurityManager.removeSession(cookies["airshare_auth"])
+                AppState.bumpDevices()
                 sendJson(
                     out,
                     200,
@@ -729,6 +730,7 @@ class HttpServer(
         SecurityManager.clearAuthFailures(ip, ch.deviceId)
         if (ch.trusted && ch.deviceId.isNotBlank()) store.trustDevice(ch.deviceId)
         val tok = SecurityManager.createSessionToken(ip, currentPwd, ch.trusted, ch.deviceId); val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"; val cookieHeader = if (ch.deviceId.isNotBlank()) "$authCookie\r\nSet-Cookie: airshare_dev=${ch.deviceId}; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000" else authCookie
+        AppState.bumpDevices()
         sendJson(
             out,
             200,
@@ -774,6 +776,7 @@ class HttpServer(
                 onChallengeCreated(ch)
             }
             val tok = SecurityManager.createSessionToken(ip, currentPwd, trusted = startTrusted, deviceId = devId)
+            AppState.bumpDevices()
             val authCookie = "airshare_auth=$tok; HttpOnly; Path=/; SameSite=Lax"
             val cookieHeader = "$authCookie\r\nSet-Cookie: airshare_dev=$devId; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000"
             sendJson(
