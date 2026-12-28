@@ -2,7 +2,7 @@
 
 Last updated: December 2026
 Developer: JackBrownUA
-Contact e-mail: [INSERT_EMAIL_HERE]
+Contact e-mail: jackbrownuk@proton.me
 
 ## Summary
 AirShare PC does not collect, transmit to external servers, sell, or share personal data. The app has no user accounts, no advertising, no analytics, and no third-party tracking SDKs.
@@ -30,4 +30,4 @@ AirShare PC is a general-purpose local file-transfer utility intended for adults
 Connections inside your local Wi-Fi or hotspot use plain HTTP without TLS encryption. Use AirShare PC only on trusted private networks such as home Wi-Fi or your personal mobile hotspot.
 
 ## Contact
-For privacy questions or support, email [INSERT_EMAIL_HERE] or open an issue on the project repository: https://github.com/JackBrownUA/AirSharePC-/issues
+For privacy questions or support, email jackbrownuk@proton.me or open an issue on the project repository: https://github.com/JackBrownUA/AirSharePC-/issues
