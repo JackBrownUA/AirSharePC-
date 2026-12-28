@@ -1,6 +1,6 @@
 AirShare PC v2.2.0:
-• Liquid Glass scrubbing navigation & tactile spring buttons (Android 13+ optical refraction + offline web UI)
+• Liquid Glass swipe-to-select folders, number-pair auth modal & tactile spring buttons
+• Live-updating Connected Devices list that clears immediately when the server stops
 • Quick Look preview on Space in the web UI (photos, video, PDF, text & code)
 • Browse .zip archives like folders without extracting and download individual files
-• Predictive Back gesture support on Android
-• Lower PC/phone CPU & GPU load plus security and stability fixes
+• Predictive Back support, lower CPU/GPU load, plus security and stability fixes

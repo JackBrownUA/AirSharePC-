@@ -6,7 +6,7 @@
 
 ## Create the app
 - [ ] App created: name, default language, App, Free
-- [ ] Privacy policy published at a public https URL (Policy > App content)
+- [x] Privacy policy published at a public https URL (Policy > App content)
 - [ ] App access instructions entered (play/app-access.md)
 - [ ] Ads declaration: No ads
 - [ ] Content rating questionnaire completed (play/content-rating.md)

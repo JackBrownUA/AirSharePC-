@@ -964,9 +964,10 @@ startActivity(fallback)
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        TactileGlassPill(
-                                            onClick = {
-                                                val devIds = SecurityManager.getDeviceIdsForIp(cleanIp)
+                                        if (!isDisc) {
+                                            TactileGlassPill(
+                                                onClick = {
+                                                    val devIds = SecurityManager.getDeviceIdsForIp(cleanIp)
                                                 SecurityManager.setIpTrusted(cleanIp, !isTrusted)
                                                 if (isTrusted) {
                                                     store.revokeDevices(devIds)
@@ -983,14 +984,15 @@ startActivity(fallback)
                                                 .weight(1f)
                                                 .height(38.dp),
                                         ) {
-                                            Text(
-                                                text = if (isTrusted) t("btn_trust") else t("btn_guest"),
-                                                color = if (isTrusted) palette.green else palette.blue,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                                Text(
+                                                    text = if (isTrusted) t("btn_trust") else t("btn_guest"),
+                                                    color = if (isTrusted) palette.green else palette.blue,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
                                         TactileGlassPill(
                                             onClick = {
@@ -1356,7 +1358,53 @@ startActivity(fallback)
                     palette = palette,
                     title = t("help_title"),
                     onDismiss = { showHelpModal = false },
-                    buttons = { TextButton(onClick = { showHelpModal = false }) { Text(t("close"), color = palette.blue) } },
+                    buttons = {
+                        TactileGlassPill(
+                            onClick = {
+                                runCatching {
+                                    startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://jackbrownua.github.io/AirSharePC-/privacy-policy.html"),
+                                        ),
+                                    )
+                                }
+                            },
+                            palette = palette,
+                            accentColor = palette.green,
+                            cornerRadiusDp = 16,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp),
+                        ) {
+                            Text(
+                                text = t("privacy_policy"),
+                                color = palette.green,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        TactileGlassPill(
+                            onClick = { showHelpModal = false },
+                            palette = palette,
+                            accentColor = palette.blue,
+                            cornerRadiusDp = 16,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp),
+                        ) {
+                            Text(
+                                text = t("close"),
+                                color = palette.blue,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
                 ) {
                     Text(t("help_body"), fontSize = 12.5.sp, color = palette.subtext)
                     Spacer(Modifier.height(6.dp))

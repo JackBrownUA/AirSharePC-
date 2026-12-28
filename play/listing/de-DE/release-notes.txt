@@ -1,0 +1,6 @@
+AirShare PC v2.2.0:
+• Liquid Glass: Wisch-Auswahl für Ordner, Zahlenpaar-Bestätigung & Feder-Buttons
+• Live-Liste verbundener Geräte, die beim Stoppen des Servers sofort geleert wird
+• Schnellvorschau per Leertaste (Space) im Web für Fotos, Videos, PDF und Text
+• .zip-Archive wie Ordner durchsuchen und einzelne Dateien direkt laden
+• Geringere CPU/GPU-Last sowie Sicherheits- und Stabilitätsverbesserungen

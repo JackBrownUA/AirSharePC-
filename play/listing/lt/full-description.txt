@@ -1,0 +1,18 @@
+AirShare PC – tai vietinio Wi-Fi tinklo failų tvarkyklė, paverčianti telefoną privačiu failų serveriu. Atidarykite programėlėje rodomą adresą bet kurioje kompiuterio naršyklėje, prisijunkite ir naršykite, tvarkykite bei perkelkite telefono failus. Nereikia nei interneto, nei paskyros.
+
+Ką galite daryti naršyklėje:
+• Naršyti aplankus ir atsisiųsti failus, įskaitant didelius vaizdo įrašus su prasukimu
+• Įkelti failus iš kompiuterio (su SHA-256 patikra)
+• Pervadinti, perkelti, kopijuoti ir trinti (ištrinti failai patenka į atkuriamą šiukšlinę)
+• Ieškoti failų, matyti naujausius, mėgstamus ir nuotraukų bei vaizdo galeriją
+• Atsisiųsti aplankus ar pažymėtus failus vienu ZIP archyvu
+
+Prisijungimas ir valdymas lieka telefone:
+• Prisijungimas su PIN kodu arba patvirtinimas telefone (skaičių porų sutikrinimas)
+• Patikimi įrenginiai tvirtinami piršto atspaudu; svečiams suteikiama tik skaitymo prieiga
+• Prijungtų įrenginių sąrašas: keiskite pasitikėjimą arba atjunkite bet kurį įrenginį
+• PIN bandymų ribojimas ir automatinio išjungimo laikmatis
+
+Veikia be interneto – užtenka bendro Wi-Fi tinklo arba telefono prieigos taško.
+
+Svarbu: ryšys vietiniame tinkle veikia per nešifruotą HTTP. Naudokite tik patikimuose tinkluose. Programėlė nerenka asmens duomenų, nerodo reklamos ir neturi analitikos.

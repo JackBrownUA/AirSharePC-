@@ -1,0 +1,6 @@
+AirShare PC v2.2.0:
+• Liquid Glass: aplankų pasirinkimas braukiant, skaičių porų patvirtinimas ir spyruokliniai mygtukai
+• Gyvas prijungtų įrenginių sąrašas, išvalomas iškart sustabdžius serverį
+• Greita peržiūra paspaudus tarpą (Space) naršyklėje nuotraukoms, vaizdo įrašams, PDF ir tekstui
+• .zip archyvų naršymas kaip aplankų ir atskirų failų atsisiuntimas neišskleidžiant
+• Mažesnė CPU/GPU apkrova bei saugumo ir stabilumo patobulinimai

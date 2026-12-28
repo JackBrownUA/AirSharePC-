@@ -1,0 +1,18 @@
+AirShare PC ist ein WLAN-Dateimanager, der dein Smartphone in einen privaten Dateiserver im lokalen Netzwerk verwandelt. Öffne die angezeigte Adresse im PC-Browser, melde dich an und durchsuche, organisiere und übertrage Dateien direkt vom Computer. Kein Internet und kein Konto erforderlich.
+
+Funktionen im Browser:
+• Ordner durchsuchen und Dateien herunterladen, inklusive großer Videos mit Vorspulen
+• Dateien vom PC hochladen (mit SHA-256-Prüfung)
+• Umbenennen, verschieben, kopieren und löschen (mit wiederherstellbarem Papierkorb)
+• Suche, zuletzt verwendete Dateien, Favoriten sowie Foto- und Videogalerie
+• Ordner oder ausgewählte Dateien als ZIP-Archiv herunterladen
+
+Anmeldung und Kontrolle bleiben auf dem Smartphone:
+• Anmeldung per PIN oder Bestätigung am Telefon (Zahlenvergleich)
+• Vertrauenswürdige Geräte per Fingerabdruck bestätigen; Gäste erhalten nur Lesezugriff
+• Verbundene Geräte jederzeit verwalten, vertrauen oder trennen
+• Schutz vor falschen PIN-Versuchen und automatischer Abschalt-Timer
+
+Funktioniert komplett offline im gemeinsamen WLAN oder über den mobilen Hotspot.
+
+Hinweis: Die Verbindung nutzt unverschlüsseltes HTTP im lokalen Netzwerk. Nur in vertrauenswürdigen Netzwerken verwenden. Keine Datensammlung, keine Werbung, keine Analyse-Tools.

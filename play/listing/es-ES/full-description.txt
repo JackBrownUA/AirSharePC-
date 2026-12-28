@@ -1,0 +1,18 @@
+AirShare PC es un gestor de archivos por Wi-Fi que convierte tu teléfono en un servidor privado en tu red local. Abre la dirección mostrada en cualquier navegador del PC, inicia sesión y explora, organiza y transfiere archivos desde el ordenador. Sin internet y sin cuentas.
+
+Qué puedes hacer desde el navegador:
+• Explorar carpetas y descargar archivos, incluidos vídeos grandes con avance rápido
+• Subir archivos desde el PC (con verificación SHA-256)
+• Renombrar, mover, copiar y eliminar; lo borrado pasa a una papelera recuperable
+• Buscar archivos, ver recientes, favoritos y galería de fotos y vídeos
+• Descargar carpetas o selecciones en un archivo ZIP
+
+El acceso y el control permanecen en tu teléfono:
+• Inicia sesión con PIN o aprueba el acceso en el móvil (verificación de números)
+• Los dispositivos de confianza se aprueban con huella; los invitados tienen acceso de solo lectura
+• Lista de dispositivos conectados para cambiar confianza o desconectar al instante
+• Límite de intentos de PIN y temporizador de apagado automático
+
+Funciona sin conexión a internet: solo necesitas una red Wi-Fi común o el punto de acceso del móvil.
+
+Importante: la conexión usa HTTP sin cifrar en tu red local. Úsalo solo en redes de confianza. Sin recopilación de datos, sin anuncios y sin analíticas.

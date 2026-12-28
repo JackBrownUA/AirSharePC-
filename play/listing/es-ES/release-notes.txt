@@ -1,0 +1,6 @@
+AirShare PC v2.2.0:
+• Liquid Glass: selector deslizable de carpetas, diálogo de pares y botones con resorte
+• Lista de dispositivos conectados en vivo que se limpia al detener el servidor
+• Vista rápida con Espacio en la web para fotos, vídeos, PDF y texto
+• Explora archivos .zip como carpetas y descarga elementos individuales sin extraer
+• Menor consumo de CPU/GPU y mejoras de seguridad y estabilidad
