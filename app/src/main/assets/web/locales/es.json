@@ -14,7 +14,6 @@
   "bio_prompt_sub": "Solicitud de conexión desde {ip}",
   "bio_prompt_title": "Iniciar sesión en AirShare PC",
   "bio_unavailable": "Biometría no disponible. Usa el código o el botón Aprobar.",
-  "btn_allow_dev": "Permitir",
   "btn_disconnect_dev": "Desconectar",
   "btn_guest": "Invitado",
   "btn_trust": "Confiar",
@@ -192,5 +191,7 @@
   "web_upload_cancelled": "Subida cancelada",
   "all_files_disc_title": "Acceso a todos los archivos",
   "all_files_disc_body": "AirShare PC funciona como un administrador de archivos Wi-Fi local. Para explorar, subir, renombrar, mover, copiar, enviar a la papelera y crear archivos ZIP desde las carpetas Descargas, Documentos, Cámara y almacenamiento del teléfono en el navegador del PC, concede acceso a todos los archivos. Todo permanece 100 % sin conexión en tu red local: sin nube, sin anuncios y sin recopilación de datos.",
-  "privacy_policy": "Política de privacidad"
+  "privacy_policy": "Política de privacidad",
+  "devices_active_section": "Conectados ahora",
+  "devices_history_section": "Historial de conexiones"
 }

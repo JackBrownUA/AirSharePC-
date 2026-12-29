@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -902,20 +903,19 @@ startActivity(fallback)
 
             if (showDevicesModal) {
                 val ver = devicesVer
-                val ips = remember(ver, showDevicesModal, serverRunning) {
-                    if (!serverRunning) {
-                        emptyList()
-                    } else {
-                        val activeIps = SecurityManager.getActiveSessionIps()
-                        val disconnectedIps = SecurityManager.getDisconnectedIps()
-                        val visibleIps = activeIps + disconnectedIps
-                        val fromRecent = store.recentIps.filter { entry ->
-                            entry.substringAfterLast("•").trim() in visibleIps
-                        }
-                        val seen = fromRecent.map { it.substringAfterLast("•").trim() }.toSet()
-                        val extra = visibleIps.filterNot { it in seen }
-                        fromRecent + extra
+                val (activeDevices, historyDevices) = remember(ver, showDevicesModal, serverRunning) {
+                    val activeIps = if (serverRunning) SecurityManager.getActiveSessionIps() else emptySet()
+                    val allRecent = store.recentIps
+                    val activeFromRecent = allRecent.filter { entry ->
+                        entry.substringAfterLast("•").trim() in activeIps
                     }
+                    val seenActive = activeFromRecent.map { it.substringAfterLast("•").trim() }.toSet()
+                    val extraActive = activeIps.filterNot { it in seenActive }
+                    val activeList = activeFromRecent + extraActive
+                    val historyList = allRecent.filter { entry ->
+                        entry.substringAfterLast("•").trim() !in activeIps
+                    }
+                    activeList to historyList
                 }
                 OriginalModalDialog(
                     palette = palette,
@@ -943,47 +943,68 @@ startActivity(fallback)
                     },
                 ) {
                     Text(t("devices_subtitle"), fontSize = 12.5.sp, color = palette.subtext)
-                    if (ips.isEmpty()) {
+                    if (activeDevices.isEmpty() && historyDevices.isEmpty()) {
                         Text(t("no_devices_yet"), fontSize = 12.5.sp, color = palette.subtext)
                     } else {
-                        ips.forEach { entry ->
-                            val cleanIp = entry.substringAfterLast("•").trim()
-                            val isTrusted = remember(ver, cleanIp) { SecurityManager.isIpTrusted(cleanIp) }
-                            val isDisc = remember(ver, cleanIp) { SecurityManager.isIpDisconnected(cleanIp) }
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = palette.drawerCard,
-                                border = BorderStroke(1.dp, palette.cardBorder),
-                                shadowElevation = 0.dp,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(Modifier.padding(11.dp)) {
-                                    Text(entry, color = palette.text, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        if (!isDisc) {
+                        if (activeDevices.isNotEmpty()) {
+                            Text(
+                                text = t("devices_active_section"),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.green,
+                            )
+                            activeDevices.forEach { entry ->
+                                val cleanIp = entry.substringAfterLast("•").trim()
+                                val isTrusted = remember(ver, cleanIp) { SecurityManager.isIpTrusted(cleanIp) }
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = palette.drawerCard,
+                                    border = BorderStroke(1.dp, palette.green.copy(alpha = 0.48f)),
+                                    shadowElevation = 0.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(Modifier.padding(11.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(palette.green),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = entry,
+                                                color = palette.text,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
                                             TactileGlassPill(
                                                 onClick = {
                                                     val devIds = SecurityManager.getDeviceIdsForIp(cleanIp)
-                                                SecurityManager.setIpTrusted(cleanIp, !isTrusted)
-                                                if (isTrusted) {
-                                                    store.revokeDevices(devIds)
-                                                } else {
-                                                    store.trustDevices(devIds)
-                                                }
-                                                AppState.bumpDevices()
-                                            },
-                                            palette = palette,
-                                            accentColor = if (isTrusted) palette.green else palette.blue,
-                                            selected = isTrusted,
-                                            cornerRadiusDp = 14,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(38.dp),
-                                        ) {
+                                                    SecurityManager.setIpTrusted(cleanIp, !isTrusted)
+                                                    if (isTrusted) {
+                                                        store.revokeDevices(devIds)
+                                                    } else {
+                                                        store.trustDevices(devIds)
+                                                    }
+                                                    AppState.bumpDevices()
+                                                },
+                                                palette = palette,
+                                                accentColor = if (isTrusted) palette.green else palette.blue,
+                                                selected = isTrusted,
+                                                cornerRadiusDp = 14,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(38.dp),
+                                            ) {
                                                 Text(
                                                     text = if (isTrusted) t("btn_trust") else t("btn_guest"),
                                                     color = if (isTrusted) palette.green else palette.blue,
@@ -993,36 +1014,76 @@ startActivity(fallback)
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
-                                        }
-                                        TactileGlassPill(
-                                            onClick = {
-                                                val deviceIds = SecurityManager.getDeviceIdsForIp(cleanIp)
-                                                SecurityManager.setIpDisconnected(cleanIp, !isDisc)
-                                                if (!isDisc) {
+                                            TactileGlassPill(
+                                                onClick = {
+                                                    val deviceIds = SecurityManager.getDeviceIdsForIp(cleanIp)
+                                                    SecurityManager.removeSessionsForIp(cleanIp)
                                                     store.revokeDevices(deviceIds)
                                                     scope.launch(Dispatchers.IO) {
                                                         com.airshare.airshare.server.HttpServer.closeSocketsForIp(cleanIp)
                                                     }
-                                                }
-                                                AppState.bumpDevices()
-                                            },
-                                            palette = palette,
-                                            accentColor = if (isDisc) palette.green else palette.red,
-                                            selected = isDisc,
-                                            cornerRadiusDp = 14,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(38.dp),
-                                        ) {
-                                            Text(
-                                                text = if (isDisc) t("btn_allow_dev") else t("btn_disconnect_dev"),
-                                                color = if (isDisc) palette.green else palette.red,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                                    AppState.bumpDevices()
+                                                },
+                                                palette = palette,
+                                                accentColor = palette.red,
+                                                selected = false,
+                                                cornerRadiusDp = 14,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(38.dp),
+                                            ) {
+                                                Text(
+                                                    text = t("btn_disconnect_dev"),
+                                                    color = palette.red,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (historyDevices.isNotEmpty()) {
+                            if (activeDevices.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                            }
+                            Text(
+                                text = t("devices_history_section"),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.subtext.copy(alpha = 0.8f),
+                            )
+                            historyDevices.forEach { entry ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = palette.drawerCard.copy(alpha = 0.45f),
+                                    border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.45f)),
+                                    shadowElevation = 0.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(palette.subtext.copy(alpha = 0.45f)),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = entry,
+                                            color = palette.subtext.copy(alpha = 0.82f),
+                                            fontWeight = FontWeight.Normal,
+                                            fontSize = 12.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
                             }
@@ -1030,7 +1091,6 @@ startActivity(fallback)
                     }
                 }
             }
-
             if (showTransfersModal) {
                 OriginalModalDialog(
                     palette = palette,

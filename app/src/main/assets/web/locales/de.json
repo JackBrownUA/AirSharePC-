@@ -14,7 +14,6 @@
   "bio_prompt_sub": "Verbindungsanfrage von {ip}",
   "bio_prompt_title": "Bei AirShare PC anmelden",
   "bio_unavailable": "Biometrie nicht verfügbar. Nutze den Code oder die Freigabe-Taste.",
-  "btn_allow_dev": "Erlauben",
   "btn_disconnect_dev": "Trennen",
   "btn_guest": "Gast",
   "btn_trust": "Vertrauen",
@@ -192,5 +191,7 @@
   "web_upload_cancelled": "Upload abgebrochen",
   "all_files_disc_title": "Zugriff auf alle Dateien",
   "all_files_disc_body": "AirShare PC arbeitet als lokaler WLAN-Dateimanager. Um Dateien in Downloads, Dokumente, Kamera und im Telefonspeicher über den PC-Browser anzusehen, hochzuladen, umzubenennen, zu verschieben, zu kopieren, in den Papierkorb zu legen und als ZIP zu packen, erlaube bitte den Zugriff auf alle Dateien. Alles bleibt 100 % offline in deinem lokalen Netzwerk — ohne Cloud, Werbung oder Datenerfassung.",
-  "privacy_policy": "Datenschutz"
+  "privacy_policy": "Datenschutz",
+  "devices_active_section": "Jetzt verbunden",
+  "devices_history_section": "Verbindungsverlauf"
 }

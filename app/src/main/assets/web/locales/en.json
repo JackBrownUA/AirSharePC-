@@ -14,7 +14,6 @@
   "bio_prompt_sub": "Connection request from {ip}",
   "bio_prompt_title": "Sign in to AirShare PC",
   "bio_unavailable": "Biometrics unavailable on this device. Use 2-digit code or Approve button.",
-  "btn_allow_dev": "Allow",
   "btn_disconnect_dev": "Disconnect",
   "btn_guest": "Guest",
   "btn_trust": "Trust",
@@ -192,5 +191,7 @@
   "web_upload_cancelled": "Upload cancelled",
   "all_files_disc_title": "All Files Access",
   "all_files_disc_body": "AirShare PC works as a local Wi-Fi file manager. To browse, upload, rename, move, copy, delete to trash, and create ZIP archives across your phone's Downloads, Documents, Camera, and storage folders from a PC browser, please grant All Files Access. Everything stays 100% offline on your local network — no cloud, no ads, and no data collection.",
-  "privacy_policy": "Privacy Policy"
+  "privacy_policy": "Privacy Policy",
+  "devices_active_section": "Connected now",
+  "devices_history_section": "Connection history"
 }

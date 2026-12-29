@@ -14,7 +14,6 @@
   "bio_prompt_sub": "Prisijungimo užklausa iš {ip}",
   "bio_prompt_title": "Prisijungti prie AirShare PC",
   "bio_unavailable": "Biometrija nepasiekiama. Naudokite kodą arba patvirtinimo mygtuką.",
-  "btn_allow_dev": "Leisti",
   "btn_disconnect_dev": "Atjungti",
   "btn_guest": "Svečias",
   "btn_trust": "Pasitikėti",
@@ -192,5 +191,7 @@
   "web_upload_cancelled": "Įkėlimas atšauktas",
   "all_files_disc_title": "Prieiga prie visų failų",
   "all_files_disc_body": "AirShare PC veikia kaip vietinis Wi-Fi failų tvarkyklės įrankis. Kad galėtumėte kompiuterio naršyklėje peržiūrėti, įkelti, pervadinti, perkelti, kopijuoti, perkelti į šiukšliadėžę ir kurti ZIP archyvus iš telefono aplankų Atsisiuntimai, Dokumentai, Kamera ir visos saugyklos, suteikite prieigą prie visų failų. Viskas veikia 100 % neprisijungus vietiniame tinkle — be debesijos, reklamų ir duomenų rinkimo.",
-  "privacy_policy": "Privatumo politika"
+  "privacy_policy": "Privatumo politika",
+  "devices_active_section": "Prisijungę dabar",
+  "devices_history_section": "Prisijungimų istorija"
 }
