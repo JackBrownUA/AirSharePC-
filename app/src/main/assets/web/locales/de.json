@@ -193,5 +193,7 @@
   "all_files_disc_body": "AirShare PC arbeitet als lokaler WLAN-Dateimanager. Um Dateien in Downloads, Dokumente, Kamera und im Telefonspeicher über den PC-Browser anzusehen, hochzuladen, umzubenennen, zu verschieben, zu kopieren, in den Papierkorb zu legen und als ZIP zu packen, erlaube bitte den Zugriff auf alle Dateien. Alles bleibt 100 % offline in deinem lokalen Netzwerk — ohne Cloud, Werbung oder Datenerfassung.",
   "privacy_policy": "Datenschutz",
   "devices_active_section": "Jetzt verbunden",
-  "devices_history_section": "Verbindungsverlauf"
+  "devices_history_section": "Verbindungsverlauf",
+  "role_select_title": "Zugriffsstufe wählen",
+  "role_select_sub": "Per PIN angemeldet ({ip}). Berechtigung für diesen PC wählen:"
 }

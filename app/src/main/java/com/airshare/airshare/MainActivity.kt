@@ -662,7 +662,6 @@ startActivity(fallback)
                 },
             ) {
                 Scaffold(
-                    snackbarHost = { SnackbarHost(snackbar) },
                     containerColor = palette.bg,
                 ) { padding ->
             BoxWithConstraints(
@@ -793,6 +792,12 @@ startActivity(fallback)
                             onSettings = { scope.launch { drawerState.open() } },
                         )
                     }
+                SnackbarHost(
+                    hostState = snackbar,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 6.dp, start = 14.dp, end = 14.dp),
+                )
             }
                 }
             }
@@ -804,6 +809,19 @@ startActivity(fallback)
                     tr = { k, a -> AppI18n.tr(this@MainActivity, k, lang, *a) },
                     folderName = folderTitle(activeFolder),
                     canUseBiometrics = canUseBiometrics(),
+                    onRoleSelect = { trusted ->
+                        val (ok, _) = SecurityManager.resolveChallenge(
+                            cid = ch.id,
+                            approve = true,
+                            trusted = trusted,
+                            biometricOk = true,
+                        )
+                        if (ok && trusted) {
+                            store.trustDevice(ch.deviceId)
+                        }
+                        AppState.setPendingChallenge(null)
+                        AppState.bumpDevices()
+                    },
                     onBiometricClick = { trusted -> launchBiometricPrompt(ch, lang, trusted) },
                     onPairClick = { code, trusted ->
                         val (ok, status) = SecurityManager.resolveChallenge(

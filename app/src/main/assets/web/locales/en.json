@@ -193,5 +193,7 @@
   "all_files_disc_body": "AirShare PC works as a local Wi-Fi file manager. To browse, upload, rename, move, copy, delete to trash, and create ZIP archives across your phone's Downloads, Documents, Camera, and storage folders from a PC browser, please grant All Files Access. Everything stays 100% offline on your local network — no cloud, no ads, and no data collection.",
   "privacy_policy": "Privacy Policy",
   "devices_active_section": "Connected now",
-  "devices_history_section": "Connection history"
+  "devices_history_section": "Connection history",
+  "role_select_title": "Choose access level",
+  "role_select_sub": "Signed in via PIN ({ip}). Choose what this PC can do:"
 }

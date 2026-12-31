@@ -167,11 +167,18 @@
     setStatus(mode === "biometric" ? t("web_bio_waiting") : "...", false);
 
     try {
-      const r = await fetch("/auth/start", {
+      const doStartFetch = () => fetch("/auth/start", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-AirShare-Req": "1" },
         body: JSON.stringify({ mode, action: "login" })
       });
+      let r;
+      try {
+        r = await doStartFetch();
+      } catch (_) {
+        await new Promise((res) => setTimeout(res, 350));
+        r = await doStartFetch();
+      }
       if (myGen !== authGen) return;
       const data = await r.json().catch(() => null);
       if (myGen !== authGen) return;
@@ -305,7 +312,13 @@
     const pin = document.getElementById("pin-input").value.trim();
     if (!pin) return;
     try {
-      const nr = await fetch("/auth/nonce", { cache: "no-store" });
+      let nr;
+      try {
+        nr = await fetch("/auth/nonce", { cache: "no-store" });
+      } catch (_) {
+        await new Promise((res) => setTimeout(res, 350));
+        nr = await fetch("/auth/nonce", { cache: "no-store" });
+      }
       const nd = await nr.json().catch(() => null);
       if (!nr.ok || !nd || !nd.nonce) {
         setStatus((nd && nd.error) || ("HTTP " + nr.status), true);

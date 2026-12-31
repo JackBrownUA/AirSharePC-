@@ -2092,6 +2092,7 @@ fun AuthChallengeModal(
     tr: (String, Array<out Pair<String, Any>>) -> String,
     folderName: String,
     canUseBiometrics: Boolean,
+    onRoleSelect: (trusted: Boolean) -> Unit,
     onBiometricClick: (trusted: Boolean) -> Unit,
     onPairClick: (pair: String, trusted: Boolean) -> Unit,
     onDeny: () -> Unit,
@@ -2099,11 +2100,16 @@ fun AuthChallengeModal(
 ) {
     var trustedChoice by remember(challenge.id) { mutableStateOf(challenge.knownTrusted) }
     val isAccessChange = challenge.action == "access_change"
+    val isRoleSelect = challenge.action == "role_select"
     val isLight = remember(palette.bg) { palette.bg.luminance() > 0.5f }
 
     OriginalModalDialog(
         palette = palette,
-        title = if (isAccessChange) tr("auth_access_title", emptyArray()) else tr("auth_req_title", emptyArray()),
+        title = when {
+            isAccessChange -> tr("auth_access_title", emptyArray())
+            isRoleSelect -> tr("role_select_title", emptyArray())
+            else -> tr("auth_req_title", emptyArray())
+        },
         onDismiss = onCancel,
         buttons = {
             TactileGlassPill(
@@ -2191,10 +2197,10 @@ fun AuthChallengeModal(
                         )
                     }
                     Text(
-                        text = if (isAccessChange) {
-                            tr("auth_access_sub", arrayOf("ip" to challenge.ip, "folder" to folderName))
-                        } else {
-                            tr("auth_req_sub", arrayOf("ip" to challenge.ip))
+                        text = when {
+                            isAccessChange -> tr("auth_access_sub", arrayOf("ip" to challenge.ip, "folder" to folderName))
+                            isRoleSelect -> tr("role_select_sub", arrayOf("ip" to challenge.ip))
+                            else -> tr("auth_req_sub", arrayOf("ip" to challenge.ip))
                         },
                         fontSize = 12.5.sp,
                         color = palette.subtext,
@@ -2203,6 +2209,51 @@ fun AuthChallengeModal(
             }
         }
 
+        if (isRoleSelect) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TactileGlassPill(
+                    onClick = { onRoleSelect(true) },
+                    palette = palette,
+                    accentColor = palette.green,
+                    selected = true,
+                    cornerRadiusDp = 18,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                ) {
+                    Text(
+                        text = tr("auth_trust_full", emptyArray()),
+                        color = palette.text,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                TactileGlassPill(
+                    onClick = { onRoleSelect(false) },
+                    palette = palette,
+                    accentColor = palette.blue,
+                    selected = true,
+                    cornerRadiusDp = 18,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                ) {
+                    Text(
+                        text = tr("auth_trust_guest", emptyArray()),
+                        color = palette.text,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        } else {
         if (!isAccessChange && !challenge.knownTrusted) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2288,6 +2339,7 @@ fun AuthChallengeModal(
                     onSelect = { code -> onPairClick(code, trustedChoice) },
                 )
             }
+        }
         }
     }
 }

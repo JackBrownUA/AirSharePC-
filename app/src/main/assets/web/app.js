@@ -2010,7 +2010,10 @@ if (pToggle) {
     dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
     dz.addEventListener("drop", async (e) => {
       e.preventDefault();
+      e.stopPropagation();
       dz.classList.remove("dragover");
+      if (e.__airshareDropHandled || !state.trusted) return;
+      e.__airshareDropHandled = true;
       const dropped = await collectDroppedFiles(e.dataTransfer);
       if (dropped.length) uploadFiles(dropped);
     });
@@ -2019,7 +2022,10 @@ if (hdz) {
   ["dragenter", "dragover"].forEach(ev => hdz.addEventListener(ev, (e) => { e.preventDefault(); hdz.classList.add("drag-over"); }));
   ["dragleave", "drop"].forEach(ev => hdz.addEventListener(ev, (e) => { e.preventDefault(); hdz.classList.remove("drag-over"); }));
   hdz.addEventListener("drop", async (e) => {
-    if (!state.trusted) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.__airshareDropHandled || !state.trusted) return;
+    e.__airshareDropHandled = true;
     const dropped = await collectDroppedFiles(e.dataTransfer);
     if (dropped.length) uploadFiles(dropped);
   });

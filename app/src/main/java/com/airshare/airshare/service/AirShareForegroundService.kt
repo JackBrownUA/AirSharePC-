@@ -58,7 +58,7 @@ class AirShareForegroundService : Service() {
         private const val WATCHER_INTERVAL_MS = 3_000L
         private const val CLEANUP_EVERY_TICKS = 20
         private const val WAKELOCK_RENEW_TICKS = 600
-        private const val MAX_MISSING_WIFI_TICKS = 3
+        private const val MAX_MISSING_WIFI_TICKS = 2
 
         fun start(context: Context) {
             val intent = Intent(context, AirShareForegroundService::class.java).setAction(ACTION_START)
@@ -194,6 +194,7 @@ class AirShareForegroundService : Service() {
             httpServer?.stop()
             httpServer = null
 
+            bindToActiveLanNetworkSync()
             registerLanNetworkCallback()
             acquireLocks()
 
@@ -227,6 +228,9 @@ class AirShareForegroundService : Service() {
             if (isStopping.get()) return
             httpServer?.stop()
             httpServer = null
+            SecurityManager.resetAll()
+            AppState.bumpDevices()
+            bindToActiveLanNetworkSync()
 
             val port = store.port
             val srv = createHttpServer()
@@ -242,6 +246,24 @@ class AirShareForegroundService : Service() {
             boundPort = port
             AppState.setServerRunning(true, "http://$newIp:$port")
             updateForegroundNotification()
+        }
+    }
+
+    private fun bindToActiveLanNetworkSync() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        try {
+            @Suppress("DEPRECATION")
+            val lanNet = cm.allNetworks.firstOrNull { net ->
+                val caps = cm.getNetworkCapabilities(net) ?: return@firstOrNull false
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            }
+            if (lanNet != null) {
+                activeLanNetwork = lanNet
+                cm.bindProcessToNetwork(lanNet)
+            }
+        } catch (e: Exception) {
+            AppLog.w(TAG, "bindToActiveLanNetworkSync failed", e)
         }
     }
 
@@ -272,6 +294,13 @@ class AirShareForegroundService : Service() {
                         cm.bindProcessToNetwork(null)
                     } catch (e: Exception) {
                         AppLog.w(TAG, "bindProcessToNetwork(null) failed", e)
+                    }
+                }
+                serviceScope.launch(Dispatchers.IO) {
+                    delay(1_200L)
+                    if (!isStopping.get() && store.getWifiIp() == null) {
+                        AppState.showToast(AppI18n.tr(this@AirShareForegroundService, "no_wifi", store.language), "error")
+                        stopServerAndSelf(-1)
                     }
                 }
             }

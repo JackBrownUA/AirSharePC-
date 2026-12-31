@@ -193,5 +193,7 @@
   "all_files_disc_body": "AirShare PC veikia kaip vietinis Wi-Fi failų tvarkyklės įrankis. Kad galėtumėte kompiuterio naršyklėje peržiūrėti, įkelti, pervadinti, perkelti, kopijuoti, perkelti į šiukšliadėžę ir kurti ZIP archyvus iš telefono aplankų Atsisiuntimai, Dokumentai, Kamera ir visos saugyklos, suteikite prieigą prie visų failų. Viskas veikia 100 % neprisijungus vietiniame tinkle — be debesijos, reklamų ir duomenų rinkimo.",
   "privacy_policy": "Privatumo politika",
   "devices_active_section": "Prisijungę dabar",
-  "devices_history_section": "Prisijungimų istorija"
+  "devices_history_section": "Prisijungimų istorija",
+  "role_select_title": "Prieigos lygis",
+  "role_select_sub": "Prisijungta su PIN ({ip}). Pasirinkite teises šiam kompiuteriui:"
 }

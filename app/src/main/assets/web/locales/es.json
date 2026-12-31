@@ -193,5 +193,7 @@
   "all_files_disc_body": "AirShare PC funciona como un administrador de archivos Wi-Fi local. Para explorar, subir, renombrar, mover, copiar, enviar a la papelera y crear archivos ZIP desde las carpetas Descargas, Documentos, Cámara y almacenamiento del teléfono en el navegador del PC, concede acceso a todos los archivos. Todo permanece 100 % sin conexión en tu red local: sin nube, sin anuncios y sin recopilación de datos.",
   "privacy_policy": "Política de privacidad",
   "devices_active_section": "Conectados ahora",
-  "devices_history_section": "Historial de conexiones"
+  "devices_history_section": "Historial de conexiones",
+  "role_select_title": "Nivel de acceso",
+  "role_select_sub": "Acceso con PIN ({ip}). Elige el permiso para este PC:"
 }
