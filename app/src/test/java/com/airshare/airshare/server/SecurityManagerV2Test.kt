@@ -83,22 +83,6 @@ class SecurityManagerV2Test {
     }
 
     @Test
-    fun setIpDisconnected_blocksLinkedDeviceIdAcrossIpChangeAndUnblocksCleanly() {
-        val devId = "1234567890abcdef1234567890abcdef"
-        val tok = SecurityManager.createSessionToken("192.168.1.40", "84920173", true, devId)
-        assertNotNull(SecurityManager.getSession(tok, "192.168.1.40", "84920173", devId))
-
-        SecurityManager.setIpDisconnected("192.168.1.40", true)
-        assertTrue(SecurityManager.isIpDisconnected("192.168.1.40"))
-        assertTrue(SecurityManager.isIpDisconnected("192.168.1.99", devId))
-        assertNull(SecurityManager.getSession(tok, "192.168.1.99", "84920173", devId))
-
-        SecurityManager.setIpDisconnected("192.168.1.40", false)
-        assertFalse(SecurityManager.isIpDisconnected("192.168.1.40"))
-        assertFalse(SecurityManager.isIpDisconnected("192.168.1.99", devId))
-    }
-
-    @Test
     fun getSession_survivesDhcpIpChangeWhenDeviceIdMatches() {
         val devId = "fedcba0987654321fedcba0987654321"
         val tok = SecurityManager.createSessionToken("192.168.1.60", "84920173", true, devId)

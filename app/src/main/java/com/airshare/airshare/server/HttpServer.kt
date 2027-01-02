@@ -411,15 +411,6 @@ class HttpServer(
                 return
             }
 
-            if (SecurityManager.isIpDisconnected(ip, reqDevId)) {
-                if (path.startsWith("/api/") || path.startsWith("/auth/") || path == "/login" || path == "/upload") {
-                    sendJson(out, 403, JSONObject().put("error", AppI18n.tr(context, "web_dev_blocked", lang)))
-                } else {
-                    serveHtmlAsset(out, 403, "web/login.html", lang, langSyncHeaders(query, cookies, lang))
-                }
-                return
-            }
-
             if (method == "GET" && path == "/auth/status") {
                 val cid = query["cid"]?.firstOrNull() ?: ""
                 val st = SecurityManager.getChallengeStatus(cid, ip)

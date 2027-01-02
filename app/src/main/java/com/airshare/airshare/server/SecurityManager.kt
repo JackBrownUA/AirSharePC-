@@ -69,9 +69,6 @@ object SecurityManager {
     private val challenges = LinkedHashMap<String, AuthChallenge>()
     private val loginNonces = LinkedHashMap<String, LoginNonce>()
     private val failures = HashMap<String, FailureState>()
-    private val disconnectedIps = HashSet<String>()
-    private val disconnectedDeviceIds = HashSet<String>()
-    private val ipBannedDeviceIds = HashMap<String, MutableSet<String>>()
     private val notifiedIps = HashSet<String>()
     private val hashCache: MutableMap<String, String> = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<String, String>(64, 0.75f, true) {
@@ -208,9 +205,6 @@ object SecurityManager {
         challenges.clear()
         loginNonces.clear()
         failures.clear()
-        disconnectedIps.clear()
-        disconnectedDeviceIds.clear()
-        ipBannedDeviceIds.clear()
         notifiedIps.clear()
         globalPinFails.clear()
         globalPinBlockedUntilMs = 0L
@@ -219,30 +213,6 @@ object SecurityManager {
     }
         private fun normalizeIp(ip: String): String = ip.substringAfterLast("•").trim()
     
-    fun setIpDisconnected(ip: String, disconnected: Boolean) = synchronized(lock) {
-        val clean = normalizeIp(ip)
-        if (disconnected) {
-            disconnectedIps.add(clean)
-            notifiedIps.remove(clean)
-            val linkedDevs = HashSet<String>()
-            sessions.values.filter { it.ip == clean && isValidDeviceId(it.deviceId) }.forEach { linkedDevs.add(it.deviceId) }
-            challenges.values.filter { it.ip == clean && isValidDeviceId(it.deviceId) }.forEach { linkedDevs.add(it.deviceId) }
-            if (linkedDevs.isNotEmpty()) {
-                disconnectedDeviceIds.addAll(linkedDevs)
-                ipBannedDeviceIds.getOrPut(clean) { HashSet() }.addAll(linkedDevs)
-            }
-            sessions.entries.removeIf { it.value.ip == clean || (it.value.deviceId.isNotBlank() && it.value.deviceId in linkedDevs) }
-        } else {
-            disconnectedIps.remove(clean)
-            ipBannedDeviceIds.remove(clean)?.let { disconnectedDeviceIds.removeAll(it) }
-        }
-    }
-
-    fun isIpDisconnected(ip: String, deviceId: String = ""): Boolean = synchronized(lock) {
-        val clean = normalizeIp(ip)
-        clean in disconnectedIps || (isValidDeviceId(deviceId) && deviceId in disconnectedDeviceIds)
-    }
-
     fun markIpNotified(ip: String): Boolean = synchronized(lock) { val clean = normalizeIp(ip); notifiedIps.add(clean) }
 
     fun setIpTrusted(ip: String, trusted: Boolean) = synchronized(lock) {
@@ -350,7 +320,7 @@ object SecurityManager {
             val sameSubnet = s.ip.count { it == '.' } == 3 &&
                 cleanIp.count { it == '.' } == 3 &&
                 s.ip.substringBeforeLast('.') == cleanIp.substringBeforeLast('.')
-            if (sameSubnet && cleanIp !in disconnectedIps && deviceId !in disconnectedDeviceIds) {
+            if (sameSubnet) {
                 s.ip = cleanIp
                 return s
             }
@@ -371,10 +341,6 @@ object SecurityManager {
         val now = System.currentTimeMillis()
         sessions.entries.removeIf { now - it.value.createdMs > SESSION_TTL_MS }
         sessions.values.map { it.ip }.toSet()
-    }
-
-    fun getDisconnectedIps(): Set<String> = synchronized(lock) {
-        disconnectedIps.toSet()
     }
 
     fun cleanupExpired() = synchronized(lock) { val now = System.currentTimeMillis(); sessions.entries.removeIf { now - it.value.createdMs > SESSION_TTL_MS }; challenges.entries.removeIf { now - it.value.createdMs > CHALLENGE_TTL_MS }; loginNonces.entries.removeIf { now - it.value.createdMs > LOGIN_NONCE_TTL_MS } }

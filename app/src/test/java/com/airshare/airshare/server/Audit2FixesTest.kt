@@ -116,30 +116,27 @@ class Audit2FixesTest {
     }
 
     @Test
-    fun removeAllSessions_evictsSessionsAndPreservesBans() {
+    fun removeAllSessions_evictsSessionsAndLoginNonces() {
         SecurityManager.resetAll()
         try {
             val devId = "0123456789abcdef0123456789abcdef"
             val tok = SecurityManager.createSessionToken("192.168.1.50", "84920173", trusted = true, deviceId = devId)
             val nonce = SecurityManager.createLoginNonce("192.168.1.50")
-            SecurityManager.setIpDisconnected("192.168.1.99", true)
 
             SecurityManager.removeAllSessions()
 
             assertEquals(null, SecurityManager.getSession(tok, "192.168.1.50", "84920173", devId))
             assertFalse(SecurityManager.consumeLoginNonce(nonce, "192.168.1.50"))
-            assertTrue(SecurityManager.isIpDisconnected("192.168.1.99"))
         } finally {
             SecurityManager.resetAll()
         }
     }
 
     @Test
-    fun getActiveSessionIps_tracksActiveAndDisconnectedAndClearsOnReset() {
+    fun getActiveSessionIps_tracksActiveAndClearsOnRemoveAndReset() {
         SecurityManager.resetAll()
         try {
             assertTrue(SecurityManager.getActiveSessionIps().isEmpty())
-            assertTrue(SecurityManager.getDisconnectedIps().isEmpty())
 
             val tok1 = SecurityManager.createSessionToken("192.168.1.10", "84920173", trusted = true)
             SecurityManager.createSessionToken("192.168.1.20", "84920173", trusted = false)
@@ -148,14 +145,12 @@ class Audit2FixesTest {
             SecurityManager.removeSession(tok1)
             assertEquals(setOf("192.168.1.20"), SecurityManager.getActiveSessionIps())
 
-            SecurityManager.setIpDisconnected("192.168.1.20", true)
+            SecurityManager.removeSessionsForIp("192.168.1.20")
             assertTrue(SecurityManager.getActiveSessionIps().isEmpty())
-            assertEquals(setOf("192.168.1.20"), SecurityManager.getDisconnectedIps())
 
+            SecurityManager.createSessionToken("192.168.1.30", "84920173", trusted = true)
             SecurityManager.removeAllSessions()
             assertTrue(SecurityManager.getActiveSessionIps().isEmpty())
-            SecurityManager.resetAll()
-            assertTrue(SecurityManager.getDisconnectedIps().isEmpty())
         } finally {
             SecurityManager.resetAll()
         }

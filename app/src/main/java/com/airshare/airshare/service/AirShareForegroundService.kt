@@ -89,6 +89,7 @@ class AirShareForegroundService : Service() {
     @Volatile
     private var httpServer: HttpServer? = null
     private var autoOffJob: Job? = null
+    private var wifiLostJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
 
@@ -180,6 +181,8 @@ class AirShareForegroundService : Service() {
     private fun startServer(startId: Int) {
         synchronized(lifecycleLock) {
             isStopping.set(false)
+            wifiLostJob?.cancel()
+            wifiLostJob = null
             val ip = store.getWifiIp()
             if (ip == null) {
                 AppState.showToast(AppI18n.tr(this, "no_wifi_title", store.language), "error")
@@ -279,6 +282,8 @@ class AirShareForegroundService : Service() {
 
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                wifiLostJob?.cancel()
+                wifiLostJob = null
                 activeLanNetwork = network
                 try {
                     cm.bindProcessToNetwork(network)
@@ -296,9 +301,10 @@ class AirShareForegroundService : Service() {
                         AppLog.w(TAG, "bindProcessToNetwork(null) failed", e)
                     }
                 }
-                serviceScope.launch(Dispatchers.IO) {
+                wifiLostJob?.cancel()
+                wifiLostJob = serviceScope.launch(Dispatchers.IO) {
                     delay(1_200L)
-                    if (!isStopping.get() && store.getWifiIp() == null) {
+                    if (!isStopping.get() && activeLanNetwork == null && store.getWifiIp() == null) {
                         AppState.showToast(AppI18n.tr(this@AirShareForegroundService, "no_wifi", store.language), "error")
                         stopServerAndSelf(-1)
                     }
@@ -552,6 +558,8 @@ class AirShareForegroundService : Service() {
 
     private fun cleanupServerResources() {
         synchronized(lifecycleLock) {
+            wifiLostJob?.cancel()
+            wifiLostJob = null
             autoOffJob?.cancel()
             autoOffJob = null
             httpServer?.stop()

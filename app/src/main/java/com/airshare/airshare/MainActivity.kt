@@ -103,6 +103,7 @@ import com.airshare.airshare.ui.RadarHeroCard
 import com.airshare.airshare.ui.RecentTransfersCard
 import com.airshare.airshare.ui.TactileGlassPill
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -396,8 +397,18 @@ startActivity(fallback)
 
         LaunchedEffect(toastEvent?.id) {
             val ev = toastEvent ?: return@LaunchedEffect
+            snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(ev.message)
             AppState.clearToast()
+        }
+
+        LaunchedEffect(pendingChallenge?.id) {
+            val ch = pendingChallenge ?: return@LaunchedEffect
+            val remainingMs = (60_000L - (System.currentTimeMillis() - ch.createdMs)).coerceAtLeast(0L)
+            delay(remainingMs + 250L)
+            if (AppState.pendingChallenge.value?.id == ch.id) {
+                AppState.setPendingChallenge(null)
+            }
         }
 
         var storageStats by remember { mutableStateOf(StorageStats(0.0, 0.0, 0f)) }
@@ -796,8 +807,29 @@ startActivity(fallback)
                     hostState = snackbar,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 6.dp, start = 14.dp, end = 14.dp),
-                )
+                        .padding(top = 56.dp, start = 18.dp, end = 18.dp),
+                ) { data ->
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(max = 420.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { data.dismiss() },
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.drawerCard.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, palette.cardBorder),
+                        shadowElevation = 0.dp,
+                    ) {
+                        Text(
+                            text = data.visuals.message,
+                            color = palette.text,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        )
+                    }
+                }
             }
                 }
             }
@@ -1179,7 +1211,7 @@ startActivity(fallback)
                             shape = RoundedCornerShape(12.dp),
                             color = if (selected) palette.pillActive else palette.drawerCard,
                             border = BorderStroke(1.dp, if (selected) palette.green else palette.cardBorder),
-                            shadowElevation = if (selected) 4.dp else 1.dp,
+                            shadowElevation = 0.dp,
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
